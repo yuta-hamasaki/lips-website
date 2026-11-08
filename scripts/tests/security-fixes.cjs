@@ -37,10 +37,10 @@ function paymentHarness() {
     },
     order: {
       create: async ({ data }) => {
-        const ticket = { id: `ticket-${state.tickets.length}`, ...data.tickets.create }
-        const order = { id: `order-${state.orders.length}`, ...data, tickets: [ticket] }
-        ticket.order = order
-        state.tickets.push(ticket); state.orders.push(order)
+        const tickets = data.tickets.create.map((ticket, index) => ({ id: `ticket-${state.tickets.length + index}`, ...ticket }))
+        const order = { id: `order-${state.orders.length}`, ...data, tickets }
+        tickets.forEach(ticket => { ticket.order = order })
+        state.tickets.push(...tickets); state.orders.push(order)
         return order
       },
       updateMany: async ({ where, data }) => {
@@ -57,20 +57,22 @@ function paymentHarness() {
   }
   const cms = { id: 'cms-1', slug: 'event', stripePriceId: 'price-1' }
   const common = { 'server-only': {}, '@/lib/serializable-transaction': { serializableTransaction: async work => work(tx) } }
+  let tokenSequence = 0
   const issue = load('lib/tickets/create-ticket.ts', {
     ...common, '@prisma/client': { Prisma },
+    '@/lib/ticket-sales': load('lib/ticket-sales.ts', {}),
     '@/lib/prisma': { prisma: {
       order: { findUnique: async ({ where }) => state.orders.find(o => o.stripeSessionId === where.stripeSessionId) ?? null },
       event: { findUnique: async () => ({ id: 'event-1', microCmsId: 'cms-1', slug: 'event' }) },
     } },
     '@/lib/events/get-event': { getEventById: async () => cms, getEventBySlug: async () => cms },
-    './generate-token': { generateSecureToken: () => 'dummy-token' },
+    './generate-token': { generateSecureToken: () => `dummy-token-${++tokenSequence}` },
   })
   const refund = load('lib/tickets/refund-ticket.ts', common)
   function session(id, name, intent = `pi-${id}`) {
     return { id, payment_status: 'paid', amount_total: 1000, currency: 'cad', payment_intent: intent,
       metadata: { eventId: 'event-1', microCmsEventId: 'cms-1', eventSlug: 'event' },
-      line_items: { data: [{ price: { id: 'price-1' } }] },
+      line_items: { has_more: false, data: [{ price: { id: 'price-1' }, quantity: 1 }] },
       customer_details: { email: customer.email, name: 'Billing name' },
       custom_fields: [{ key: 'ticket_holder_name', text: { value: name } }],
     }
@@ -223,4 +225,57 @@ test('refund webhook cannot bypass signature verification and returns retryable 
     assert.equal(response.status, badSignature ? 400 : failRefund ? 500 : 200)
     assert.equal(refunds, badSignature ? 0 : 1)
   }
+})
+
+
+test('two-ticket payment creates distinct QR/access tokens and replay issues no extra tickets', async () => {
+  const h = paymentHarness()
+  const session = h.session('multiple', 'Group Guest')
+  session.line_items.data[0].quantity = 2
+  session.amount_total = 2000
+  const order = await h.issueTicketForSession(session)
+  assert.equal(order.tickets.length, 2)
+  assert.equal(order.amount, 2000)
+  assert.equal(new Set(order.tickets.map(ticket => ticket.qrToken)).size, 2)
+  assert.equal(new Set(order.tickets.map(ticket => ticket.accessToken)).size, 2)
+  assert.ok(order.tickets.every(ticket => ticket.holderName === 'Group Guest' && ticket.status === 'VALID'))
+  await h.issueTicketForSession(session)
+  assert.equal(h.state.tickets.length, 2)
+  await h.revokeFullyRefundedPayment({ payment_intent: 'pi-multiple', amount: 2000, amount_refunded: 2000, refunded: true }, 'evt-multi-refund')
+  assert.ok(order.tickets.every(ticket => ticket.status === 'CANCELLED'))
+})
+
+test('invalid quantities, extra items, incomplete items, and mismatched prices never issue tickets', async () => {
+  for (const quantity of [undefined, null, 0, -1, 1.5, 11, '2', NaN, Infinity]) {
+    const h = paymentHarness()
+    const session = h.session('invalid', 'Guest')
+    session.line_items.data[0].quantity = quantity
+    await assert.rejects(h.issueTicketForSession(session), /INVALID_TICKET_QUANTITY/)
+    assert.equal(h.state.orders.length, 0)
+  }
+  for (const mutate of [
+    session => { session.line_items.data.push(session.line_items.data[0]) },
+    session => { session.line_items.has_more = true },
+    session => { delete session.line_items },
+    session => { session.line_items.data = [] },
+    session => { session.line_items.data[0].price.id = 'wrong-price' },
+  ]) {
+    const h = paymentHarness()
+    const session = h.session('invalid', 'Guest')
+    mutate(session)
+    await assert.rejects(h.issueTicketForSession(session), /INVALID_LINE_ITEMS|PRICE_MISMATCH/)
+    assert.equal(h.state.orders.length, 0)
+  }
+})
+
+test('maximum quantity and free checkout issue all tickets', async () => {
+  const h = paymentHarness()
+  const session = h.session('free', 'Guest')
+  session.payment_status = 'no_payment_required'
+  session.payment_intent = null
+  session.amount_total = 0
+  session.line_items.data[0].quantity = 10
+  const order = await h.issueTicketForSession(session)
+  assert.equal(order.tickets.length, 10)
+  assert.equal(new Set(order.tickets.map(ticket => ticket.qrToken)).size, 10)
 })

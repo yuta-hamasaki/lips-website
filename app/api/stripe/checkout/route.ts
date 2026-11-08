@@ -1,4 +1,4 @@
-import { ticketSalesOpen } from '@/lib/ticket-sales'
+import { MAX_TICKETS_PER_ORDER, ticketSalesOpen } from '@/lib/ticket-sales'
 import { NextResponse } from 'next/server'
 import { appUrl } from '@/lib/env'
 import { getEventBySlug } from '@/lib/events/get-event'
@@ -18,7 +18,7 @@ export async function POST(request: Request) {
     const session = await getStripe().checkout.sessions.create({
       mode: 'payment',
       payment_method_types: ['card'],
-      line_items: [{ price: cmsEvent.stripePriceId, quantity: 1 }],
+      line_items: [{ price: cmsEvent.stripePriceId, quantity: 1, adjustable_quantity: { enabled: true, minimum: 1, maximum: MAX_TICKETS_PER_ORDER } }],
       customer_creation: 'always',
       allow_promotion_codes: true, 
       custom_fields: [{ key: 'ticket_holder_name', label: { type: 'custom', custom: 'Ticket holder name' }, type: 'text', optional: false }],

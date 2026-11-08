@@ -23,7 +23,7 @@ export async function POST(request: Request) {
     }
     const session = await getStripe().checkout.sessions.retrieve(event.data.object.id, { expand: ['line_items.data.price'] })
     const order = await issueTicketForSession(session)
-    console.info('Ticket issuance complete', { webhookEventId: event.id, stripeSessionId: session.id, eventId: order.eventId, orderId: order.id, ticketId: order.tickets[0]?.id })
+    console.info('Ticket issuance complete', { webhookEventId: event.id, stripeSessionId: session.id, eventId: order.eventId, orderId: order.id, ticketCount: order.tickets.length })
     try { await sendTicketEmailOnce(order.id) }
     catch (emailError) {
       console.error('Ticket email failed', { webhookEventId: event.id, orderId: order.id, stage: 'email' })

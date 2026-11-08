@@ -21,19 +21,21 @@ function load(file, mocks) {
   return exports
 }
 
-function emailHarness({ preparationFails = false, sendFails = false, paid = true, cancelled = false, initialStatus = 'PENDING', claimedMinutesAgo = 0 } = {}) {
+function emailHarness({ preparationFails = false, sendFails = false, paid = true, cancelled = false, initialStatus = 'PENDING', claimedMinutesAgo = 0, quantity = 1 } = {}) {
   let status = initialStatus
   let claimTime = new Date(Date.now() - claimedMinutesAgo * 60 * 1000)
   let idempotencyKey
   let sends = 0
   let renderedName
+  let message
+  const qrTokens = []
   const order = {
     id: 'order-1', paymentStatus: paid ? 'PAID' : 'REFUNDED', customer: { email: 'buyer@example.com', name: 'Buyer' },
-    event: { title: 'Event' }, tickets: [{ id: 'ticket-1', holderName: 'Ticket Guest', status: cancelled ? 'CANCELLED' : 'VALID', accessToken: 'access', qrToken: 'qr' }],
+    event: { title: 'Event' }, tickets: Array.from({ length: quantity }, (_, index) => ({ id: `ticket-${index + 1}`, holderName: 'Ticket Guest', status: cancelled ? 'CANCELLED' : 'VALID', accessToken: `access-${index + 1}`, qrToken: `qr-${index + 1}` })),
   }
   const api = load('lib/tickets/send-ticket-email.ts', {
     'server-only': {},
-    '@/emails/ticket-email': { ticketEmailHtml: props => { renderedName = props.customerName; return '<p>Ticket</p>' } },
+    '@/emails/ticket-email': { ticketEmailHtml: props => { renderedName = props.tickets[0].customerName; return load('emails/ticket-email.ts', {}).ticketEmailHtml(props) } },
     '@/lib/env': { appUrl: () => { if (preparationFails) throw new Error('Missing URL'); return 'https://example.com' } },
     '@/lib/prisma': { prisma: { order: {
       updateMany: async ({where, data}) => {
@@ -49,13 +51,14 @@ function emailHarness({ preparationFails = false, sendFails = false, paid = true
       update: async ({ data }) => { status = data.ticketEmailStatus },
     } } },
     '@/lib/resend': { getResend: () => ({ emails: { send: async (_message, options) => {
+      message = _message
       idempotencyKey = options?.idempotencyKey
       sends++
       return sendFails ? { error: { message: 'Rejected' } } : { data: { id: 'email-1' } }
     } } }) },
-    '@/lib/tickets/generate-qr': { generateQrBuffer: async () => Buffer.from('qr') },
+    '@/lib/tickets/generate-qr': { generateQrBuffer: async token => { qrTokens.push(token); return Buffer.from(token) } },
   })
-  return { ...api, key: () => idempotencyKey, status: () => status, sends: () => sends, renderedName: () => renderedName }
+  return { ...api, key: () => idempotencyKey, status: () => status, sends: () => sends, renderedName: () => renderedName, message: () => message, qrTokens }
 }
 
 test('concurrent delivery and repeat calls send the ticket once', async () => {
@@ -128,4 +131,35 @@ test('stale SENDING emails can recover, active sends remain locked, and retries 
   await active.sendTicketEmailOnce('order-1')
   assert.equal(active.sends(), 0)
   assert.equal(active.status(), 'SENDING')
+})
+
+
+test('one email contains every ticket QR, distinct CID attachment, and individual link', async () => {
+  const h = emailHarness({ quantity: 2 })
+  await h.sendTicketEmailOnce('order-1')
+  const message = h.message()
+  assert.equal(h.sends(), 1)
+  assert.equal(message.attachments.length, 2)
+  assert.equal(new Set(message.attachments.map(attachment => attachment.contentId)).size, 2)
+  assert.deepEqual(h.qrTokens, ['qr-1', 'qr-2'])
+  for (const [index, attachment] of message.attachments.entries()) {
+    assert.ok(message.html.includes(`src="cid:${attachment.contentId}"`))
+    assert.ok(message.html.includes(`https://example.com/ticket/access-${index + 1}`))
+    assert.equal(attachment.content.toString(), `qr-${index + 1}`)
+    assert.ok(message.html.includes(`TICKET ${index + 1} OF 2`))
+  }
+  assert.equal((message.html.match(/<img /g) ?? []).length, 2)
+})
+
+test('ticket email escapes event, holder, and URL content for every ticket', () => {
+  const { ticketEmailHtml } = load('emails/ticket-email.ts', {})
+  const html = ticketEmailHtml({ eventName: '<script>bad</script>', eventDate: null, venue: 'A & B', tickets: [
+    { customerName: '<img onerror=bad>', ticketNumber: 'ONE', ticketUrl: 'https://example.com/"bad', qrImageSrc: 'cid:one' },
+    { customerName: 'Second & Guest', ticketNumber: 'TWO', ticketUrl: 'https://example.com/two', qrImageSrc: 'cid:two' },
+  ] })
+  assert.ok(!html.includes('<script>'))
+  assert.ok(!html.includes('<img onerror'))
+  assert.ok(html.includes('&lt;img onerror=bad&gt;'))
+  assert.ok(html.includes('Second &amp; Guest'))
+  assert.ok(html.includes('https://example.com/&quot;bad'))
 })

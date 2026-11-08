@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client'
 import type Stripe from 'stripe'
 import { getEventById, getEventBySlug } from '@/lib/events/get-event'
 import { prisma } from '@/lib/prisma'
+import { MAX_TICKETS_PER_ORDER } from '@/lib/ticket-sales'
 import { serializableTransaction } from '@/lib/serializable-transaction'
 import { generateSecureToken } from './generate-token'
 
@@ -22,7 +23,12 @@ export async function issueTicketForSession(session: Stripe.Checkout.Session) {
   if (!dbEvent || dbEvent.microCmsId !== microCmsEventId || dbEvent.slug !== eventSlug) throw new Error('EVENT_MISMATCH')
   const cmsEvent = await getEventById(microCmsEventId) ?? await getEventBySlug(eventSlug)
   if (!cmsEvent || cmsEvent.id !== dbEvent.microCmsId || cmsEvent.slug !== dbEvent.slug) throw new Error('EVENT_MISMATCH')
-  const paidPriceId = session.line_items?.data[0]?.price?.id
+  const lineItems = session.line_items
+  if (!lineItems || lineItems.has_more || lineItems.data.length !== 1) throw new Error('INVALID_LINE_ITEMS')
+  const lineItem = lineItems.data[0]
+  const quantity = lineItem.quantity
+  if (quantity == null || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > MAX_TICKETS_PER_ORDER) throw new Error('INVALID_TICKET_QUANTITY')
+  const paidPriceId = lineItem.price?.id
   if (!cmsEvent.stripePriceId || paidPriceId !== cmsEvent.stripePriceId) throw new Error('PRICE_MISMATCH')
 
   const email = session.customer_details?.email?.trim().toLowerCase()
@@ -43,7 +49,7 @@ export async function issueTicketForSession(session: Stripe.Checkout.Session) {
           customerId: customer.id, eventId: dbEvent.id, stripeSessionId: session.id,
           paymentStatus: refunded ? 'REFUNDED' : 'PAID',
           stripePaymentIntentId: paymentIntentId, amount: session.amount_total!, currency: session.currency!,
-          tickets: { create: { eventId: dbEvent.id, holderName: name, status: refunded ? 'CANCELLED' : 'VALID', accessToken: generateSecureToken(), qrToken: generateSecureToken() } },
+          tickets: { create: Array.from({ length: quantity }, () => ({ eventId: dbEvent.id, holderName: name, status: refunded ? 'CANCELLED' : 'VALID', accessToken: generateSecureToken(), qrToken: generateSecureToken() })) },
         },
         include: { tickets: true },
       })

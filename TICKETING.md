@@ -96,3 +96,12 @@ Offline regression command (15 mock tests passed with an empty application envir
 ## 公開前チェックと運用
 
 [公開前リスト](docs/RELEASE-CHECKLIST.md) と [監視・バックアップ・復旧手順](docs/OPERATIONS.md) を参照。今回のマイグレーションはログイン試行制限テーブルとメール送信リース列を追加するため、新版の起動前に対象DBへ適用する。`npm run check:production` は設定値を表示せず、公開URL・本番決済キー・管理者秘密・返金条件の設定漏れを検出する。
+
+
+## 複数枚購入
+
+購入ボタンから開く Stripe Checkout で1〜10枚を指定できます。Checkout Session 作成時の `line_items[].adjustable_quantity` で有効にしているため、Stripeダッシュボードでの数量設定やPriceの作り直しは不要です。上限は `lib/ticket-sales.ts` の `MAX_TICKETS_PER_ORDER` で管理します。
+
+決済後はStripeから取得した確定済みの数量を検証し、同じ注文に枚数分のチケットを作成します。保持者名はCheckoutの入力値を全枚数に共通で保存し、チケットごとに別の表示URLと入場QRを発行します。メールは注文ごとに1通で、全チケットのQR画像と個別リンクを含みます。成功画面も全枚数を表示し、各チケットを保存できます。全額返金時は注文内の全チケットを無効化します。DBマイグレーションや環境変数の追加は不要です。
+
+本番反映には再デプロイが必要です。既に開かれているCheckoutは設定が変わらないため、反映後に購入ボタンから新しく開いてください。テストモードで2枚購入し、異なるQRが2つ表示・メール送信されること、各QRを1回ずつ入場処理できることを確認してください。

@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic'
 export default async function SuccessPage({ searchParams: routeInput }: { searchParams: Promise<{ session_id?: string }> }) {
   const searchParams = await routeInput
   const sessionId = searchParams.session_id
-  let order = sessionId ? await prisma.order.findUnique({ where: { stripeSessionId: sessionId }, include: { tickets: true } }) : null
+  let order = sessionId ? await prisma.order.findUnique({ where: { stripeSessionId: sessionId }, include: { tickets: { orderBy: { id: 'asc' } } } }) : null
 
   if (!order && sessionId) {
     try {
@@ -29,15 +29,16 @@ export default async function SuccessPage({ searchParams: routeInput }: { search
     }
   }
 
-  const issuedTicket = order?.tickets[0]
-  const ticket = issuedTicket ? await getTicketByAccessToken(issuedTicket.accessToken) : null
+  const tickets = (await Promise.all((order?.tickets ?? []).map(ticket => getTicketByAccessToken(ticket.accessToken))))
+    .filter((ticket): ticket is NonNullable<typeof ticket> => ticket !== null)
+  const hasTickets = tickets.length > 0
 
   return <main className="center-page ticket-page">
     <section className="payment-heading" aria-labelledby="payment-title">
-      <p className="micro">{ticket ? 'PAYMENT RECEIVED' : 'TICKET STATUS'}</p>
-      <h1 id="payment-title">{ticket ? "You're on the list." : 'Checking your ticket.'}</h1>
-      <p>{ticket ? 'Your ticket is ready. Save it and present the QR code at the door.' : 'Your ticket is not available yet. If payment is complete, check your email or refresh this page in a moment.'}</p>
+      <p className="micro">{hasTickets ? 'PAYMENT RECEIVED' : 'TICKET STATUS'}</p>
+      <h1 id="payment-title">{hasTickets ? "You're on the list." : 'Checking your ticket.'}</h1>
+      <p>{hasTickets ? `${tickets.length} ticket${tickets.length === 1 ? ' is' : 's are'} ready. Save each ticket and present its QR code at the door.` : 'Your ticket is not available yet. If payment is complete, check your email or refresh this page in a moment.'}</p>
     </section>
-    {ticket ? <TicketCard ticket={ticket} /> : <TicketActions />}
+    {hasTickets ? tickets.map((ticket, index) => <section className="ticket-container" key={ticket.id} aria-label={`Ticket ${index + 1} of ${tickets.length}`}><p className="micro">TICKET {index + 1} OF {tickets.length}</p><TicketCard ticket={ticket} /></section>) : <TicketActions />}
   </main>
 }
