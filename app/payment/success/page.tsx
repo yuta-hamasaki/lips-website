@@ -1,5 +1,6 @@
 import TicketActions from '@/components/TicketActions'
 import TicketCard from '@/components/TicketCard'
+import TicketSaveReminder from '@/components/TicketSaveReminder'
 import { getTicketByAccessToken } from '@/lib/tickets/get-ticket'
 import { prisma } from '@/lib/prisma'
 import { getStripe } from '@/lib/stripe'
@@ -34,6 +35,7 @@ export default async function SuccessPage({ searchParams: routeInput }: { search
   const hasTickets = tickets.length > 0
 
   return <main className="center-page ticket-page">
+    {hasTickets && <TicketSaveReminder ticketCount={tickets.length} />}
     <section className="payment-heading" aria-labelledby="payment-title">
       <p className="micro">{hasTickets ? 'PAYMENT RECEIVED' : 'TICKET STATUS'}</p>
       <h1 id="payment-title">{hasTickets ? "You're on the list." : 'Checking your ticket.'}</h1>
