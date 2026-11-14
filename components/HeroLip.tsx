@@ -6,7 +6,8 @@ import { useMemo, useRef } from 'react'
 import { Group, MathUtils, Mesh, SRGBColorSpace } from 'three'
 import lipImage from '../asset/Lip.png'
 
-function Lip() {
+function Lip({ onReady }: { onReady?: () => void }) {
+  const reportedReady = useRef(false)
   const group = useRef<Group>(null)
   const front = useRef<Mesh>(null)
   const texture = useTexture(lipImage.src)
@@ -15,6 +16,10 @@ function Lip() {
 
   useFrame((state, delta) => {
     if (!group.current || !front.current) return
+    if (!reportedReady.current) {
+      reportedReady.current = true
+      onReady?.()
+    }
     group.current.rotation.x = MathUtils.damp(group.current.rotation.x, state.pointer.y * 0.12, 3, delta)
     group.current.rotation.y = MathUtils.damp(group.current.rotation.y, -0.14 + state.pointer.x * 0.2, 3, delta)
     group.current.rotation.z = MathUtils.damp(group.current.rotation.z, state.pointer.x * -0.035, 3, delta)
@@ -39,11 +44,11 @@ function Lip() {
   )
 }
 
-export default function HeroLip() {
+export default function HeroLip({ onReady }: { onReady?: () => void }) {
   return (
     <div className="hero-lip" aria-label="Floating chrome-pink lips">
       <Canvas dpr={[1, 1.75]} camera={{ position: [0, 0, 5.7], fov: 42 }} gl={{ alpha: true, antialias: true }}>
-        <Lip />
+        <Lip onReady={onReady} />
       </Canvas>
       <div className="lip-halo" />
     </div>
