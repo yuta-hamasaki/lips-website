@@ -1,17 +1,12 @@
-import { ArrowRight, Globe2 } from 'lucide-react'
+import { ArrowRight } from 'lucide-react'
 import type { HeroEvent } from '@/lib/content/types'
 import HeroVisuals from './HeroVisuals'
-import MobileMenu from './MobileMenu'
+import SiteHeader from './SiteHeader'
 
 export default function HeroSection({ event }: { event: HeroEvent }) {
   return <section className="hero" id="home">
     <div className="hero-image" /><div className="hero-gradient" /><HeroVisuals />
-    <header>
-      <a className="brand" href="#home">Lips<span>.</span></a>
-      <nav>{['Home', 'About', 'Events', 'Lineup', 'Experience', 'Info'].map(item => <a key={item} href={`#${item.toLowerCase()}`}>{item}</a>)}</nav>
-      <div className="header-right"><Globe2 size={20}/><a className="outline-button" href={event.ticketUrl ?? '#events'}>{event.ticketUrl ? 'GET TICKETS' : 'VIEW EVENTS'} <ArrowRight size={16}/></a></div>
-      <MobileMenu/>
-    </header>
+    <SiteHeader home ticketUrl={event.ticketUrl} />
     <div className="eyebrow">GOOD<br/>MUSIC<br/>BETTER<br/>PEOPLE</div>
     <div className="hero-copy">
       <p className="micro">{event.eyebrow.toUpperCase()}</p><h1>Lips</h1><p className="genre">R&amp;B / HIP-HOP NIGHT</p>

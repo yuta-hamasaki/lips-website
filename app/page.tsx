@@ -1,3 +1,5 @@
+import Link from 'next/link'
+import merchStyles from '@/components/merch/shop.module.css'
 import EventsSection from '@/components/EventsSection'
 import HeroSection from '@/components/HeroSection'
 import LineupSection from '@/components/LineupSection'
@@ -22,6 +24,7 @@ export default async function Home() {
     <EventsSection events={events} now={now}/>
     <LineupSection artists={artists}/>
     <TicketsSection event={heroEvent}/>
+    <section className={merchStyles.homePromo}><div><p>LIPS APPAREL</p><h2>MORE THAN MUSIC.</h2><p>After Hours / Essentials. A new expression of the culture.</p></div><Link href="/shop">EXPLORE THE SHOP ↗</Link></section>
     <SiteFooter/>
   </main>
 }

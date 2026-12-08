@@ -1,0 +1,98 @@
+.header {
+  --pink: #ff3292;
+  height: 94px;
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  z-index: 10;
+  color: #fff;
+  font-family: Montserrat, Arial, sans-serif;
+  line-height: 1.4;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.17);
+}
+.overlay {
+  position: absolute;
+  top: 0;
+  left: 3.5%;
+  right: 3.5%;
+}
+.solid {
+  position: relative;
+  top: auto;
+  left: auto;
+  right: auto;
+  padding: 0 3.5%;
+  background: #050305;
+}
+.brand {
+  flex-shrink: 0;
+  font-family: Italiana, serif;
+  font-size: 50px;
+  font-style: italic;
+  letter-spacing: -4px;
+  line-height: 1;
+}
+.brand span {
+  color: var(--pink);
+}
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin-left: auto;
+}
+.shopLink,
+.tickets {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 20px;
+  border-radius: 30px;
+  white-space: nowrap;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 1.5px;
+}
+.shopLink {
+  background: var(--pink);
+  border: 1px solid var(--pink);
+  color: #10040a;
+}
+.shopLink:hover {
+  background: #ff8fc7;
+}
+.tickets {
+  border: 1px solid var(--pink);
+}
+.header a:focus-visible,
+.header button:focus-visible {
+  outline: 2px solid #ff8fc7;
+  outline-offset: 4px;
+}
+@media (max-width: 700px) {
+  .header {
+    height: 76px;
+    gap: 8px;
+  }
+  .brand {
+    font-size: 40px;
+    margin-right: auto;
+  }
+  .controls {
+    gap: 8px;
+  }
+  .shopLink {
+    padding: 0 14px;
+    gap: 6px;
+  }
+  .tickets {
+    display: none;
+  }
+}
+@media (max-width: 360px) {
+  .shopLink svg {
+    display: none;
+  }
+}
