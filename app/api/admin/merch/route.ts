@@ -10,6 +10,7 @@ import {
   runMerchJobs,
 } from '@/lib/merch/fulfillment'
 import { sendNotices } from '@/lib/merch/email'
+import { scheduleMerchJobs } from '@/lib/merch/dispatch'
 import { cents, safeImage, ShopError } from '@/lib/merch/rules'
 export const runtime = 'nodejs'
 export const maxDuration = 300
@@ -169,6 +170,7 @@ export async function POST(request: NextRequest) {
         })
         await sendNotices()
       }
+      if (action !== 'run-jobs') scheduleMerchJobs()
     } else throw new ShopError('Unknown action.')
     return NextResponse.redirect(new URL(destination + '?saved=1', origin), 303)
   } catch (error) {

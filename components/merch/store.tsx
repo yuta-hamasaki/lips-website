@@ -13,19 +13,18 @@ import {
   type FormEvent,
 } from 'react'
 import type { ShopProduct } from '@/lib/merch/types'
+import {
+  CART_STORAGE_KEY,
+  cartLineId,
+  completeCheckout,
+  emptyCart,
+  readCart,
+  rememberCheckout,
+  type CartItem as Item,
+  type CartState,
+} from './cart'
 import s from './shop.module.css'
 
-type Item = {
-  variantId: string
-  slug: string
-  name: string
-  size: string
-  color: string
-  image: string
-  price: number
-  quantity: number
-  demo: boolean
-}
 type Bag = {
   items: Item[]
   ready: boolean
@@ -36,7 +35,8 @@ type Bag = {
   add: (p: ShopProduct, id: string, n: number) => void
   update: (id: string, n: number) => void
   remove: (id: string) => void
-  clear: () => void
+  beginCheckout: (quoteId: string, purchased: Item[]) => void
+  completeCheckout: (quoteId: string) => void
 }
 const Context = createContext<Bag | null>(null)
 export const money = (n: number) =>
@@ -52,53 +52,56 @@ function useCopy() {
   const { lang } = useBag()
   return (en: string, ja: string) => (lang === 'ja' ? ja : en)
 }
-const safeImage = (v: string) => /^\/(?!\/)/.test(v) || /^https:\/\//.test(v)
-function stored(value: unknown): Item[] {
-  if (!Array.isArray(value)) return []
-  const ids = new Set<string>()
-  return value
-    .filter((v): v is Item => {
-      const valid =
-        v &&
-        ['variantId', 'slug', 'name', 'size', 'color', 'image'].every(
-          (k) => typeof v[k] === 'string' && v[k].length < 1000,
-        ) &&
-        /^[a-z0-9-]+$/i.test(v.slug) &&
-        safeImage(v.image) &&
-        Number.isSafeInteger(v.price) &&
-        v.price >= 0 &&
-        v.price < 10000000 &&
-        Number.isInteger(v.quantity) &&
-        v.quantity >= 1 &&
-        v.quantity <= 10 &&
-        typeof v.demo === 'boolean' &&
-        !ids.has(v.variantId)
-      if (valid) ids.add(v.variantId)
-      return valid
-    })
-    .slice(0, 20)
-}
 export function ShopShell({ children }: { children: ReactNode }) {
-  const [items, setItems] = useState<Item[]>([]),
+  const [cart, setCart] = useState<CartState>(emptyCart),
     [ready, setReady] = useState(false),
     [open, setOpen] = useState(false),
-    [lang, setLang] = useState('en')
+    [lang, setLang] = useState('en'),
+    currentCart = useRef(cart)
+  const items = cart.items
+  function changeCart(change: (previous: CartState) => CartState) {
+    const next = change(currentCart.current)
+    if (next === currentCart.current) return
+    currentCart.current = next
+    setCart(next)
+    // Checkout redirects leave the page immediately: persist its snapshot synchronously.
+    try {
+      localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(next))
+    } catch {}
+  }
+  function setItems(change: (previous: Item[]) => Item[]) {
+    changeCart((previous) => ({ ...previous, items: change(previous.items) }))
+  }
   useEffect(() => {
     try {
-      setItems(
-        stored(JSON.parse(localStorage.getItem('lips-merch-cart-v1') || '[]')),
+      const loaded = readCart(
+        JSON.parse(localStorage.getItem(CART_STORAGE_KEY) || '[]'),
       )
+      currentCart.current = loaded
+      setCart(loaded)
       setLang(localStorage.getItem('lips-shop-language') === 'ja' ? 'ja' : 'en')
+      localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(loaded))
     } catch {}
     setReady(true)
   }, [])
   useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key !== CART_STORAGE_KEY) return
+      try {
+        const next = readCart(JSON.parse(event.newValue || '[]'))
+        currentCart.current = next
+        setCart(next)
+      } catch {}
+    }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [])
+  useEffect(() => {
     if (ready)
       try {
-        localStorage.setItem('lips-merch-cart-v1', JSON.stringify(items))
         localStorage.setItem('lips-shop-language', lang)
       } catch {}
-  }, [items, lang, ready])
+  }, [lang, ready])
   const bag: Bag = {
     items,
     ready,
@@ -106,7 +109,11 @@ export function ShopShell({ children }: { children: ReactNode }) {
     setOpen,
     lang,
     setLang,
-    clear: () => setItems([]),
+    beginCheckout: (quoteId, purchased) =>
+      changeCart((old) => rememberCheckout(old, quoteId, purchased)),
+    completeCheckout: (quoteId) => {
+      if (ready) changeCart((old) => completeCheckout(old, quoteId))
+    },
     add(p, id, n) {
       const v = p.variants.find((v) => v.id === id)
       if (!ready || !v?.available) return
@@ -123,6 +130,7 @@ export function ShopShell({ children }: { children: ReactNode }) {
           : [
               ...old,
               {
+                lineId: cartLineId(),
                 variantId: id,
                 slug: p.slug,
                 name: p.name,
@@ -832,6 +840,7 @@ type Quote = {
   expiresAt: string
   taxMode: string
   shippingService: string
+  cartItems: Item[]
 }
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(path, {
@@ -844,12 +853,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return data
 }
 export function Checkout({ countries = ['CA'] }: { countries?: string[] }) {
-  const { items, ready } = useBag(),
+  const { items, ready, beginCheckout } = useBag(),
     t = useCopy(),
     [quote, setQuote] = useState<Quote | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('')
-  const signature = JSON.stringify(items.map((i) => [i.variantId, i.quantity]))
+  const signature = JSON.stringify(
+    items.map((i) => [i.lineId, i.variantId, i.quantity]),
+  )
   useEffect(() => {
     setQuote(null)
   }, [signature])
@@ -861,8 +872,9 @@ export function Checkout({ countries = ['CA'] }: { countries?: string[] }) {
     const fields = Object.fromEntries(new FormData(e.currentTarget))
     const { discountCode, ...recipient } = fields
     try {
-      setQuote(
-        await request<Quote>('/api/shop/quote', {
+      const calculated = await request<Omit<Quote, 'cartItems'>>(
+        '/api/shop/quote',
+        {
           method: 'POST',
           body: JSON.stringify({
             items: items.map((i) => ({
@@ -872,8 +884,9 @@ export function Checkout({ countries = ['CA'] }: { countries?: string[] }) {
             recipient,
             discountCode,
           }),
-        }),
+        },
       )
+      setQuote({ ...calculated, cartItems: items })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Please try again.')
     } finally {
@@ -882,6 +895,15 @@ export function Checkout({ countries = ['CA'] }: { countries?: string[] }) {
   }
   async function pay() {
     if (!quote) return
+    if (
+      JSON.stringify(
+        quote.cartItems.map((i) => [i.lineId, i.variantId, i.quantity]),
+      ) !== signature
+    ) {
+      setQuote(null)
+      setError('Your bag changed. Calculate shipping again.')
+      return
+    }
     if (Date.parse(quote.expiresAt) <= Date.now()) {
       setQuote(null)
       setError('Your quote expired. Calculate it again.')
@@ -900,6 +922,7 @@ export function Checkout({ countries = ['CA'] }: { countries?: string[] }) {
         target.hostname !== 'checkout.stripe.com'
       )
         throw new Error('Invalid payment link.')
+      beginCheckout(quote.quoteId, quote.cartItems)
       window.location.assign(target.href)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Please try again.')
@@ -1081,35 +1104,68 @@ type PublicOrder = {
 }
 export function Track({ success = false }: { success?: boolean }) {
   const t = useCopy(),
-    { clear } = useBag(),
+    { completeCheckout, ready } = useBag(),
     [token, setToken] = useState(''),
     [query, setQuery] = useState(''),
     [order, setOrder] = useState<PublicOrder | null>(null),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
     [refresh, setRefresh] = useState(0),
-    cleared = useRef(false)
+    checkoutReturn = useRef<{ token: string; sessionId: string } | null>(null),
+    recovered = useRef(new Set<string>())
   useEffect(() => {
-    const value = new URLSearchParams(window.location.search).get('token')
+    const params = new URLSearchParams(window.location.search),
+      value = params.get('token'),
+      sessionId = params.get('session_id')
     if (value) {
+      if (sessionId) checkoutReturn.current = { token: value, sessionId }
       setToken(value)
       setQuery(value)
     }
   }, [])
   useEffect(() => {
-    if (!query) return
+    if (!query || !ready) return
     const controller = new AbortController()
     setBusy(true)
     setError('')
-    request<PublicOrder>('/api/shop/track?token=' + encodeURIComponent(query), {
-      signal: controller.signal,
-    })
-      .then((data) => {
-        setOrder(data)
-        if (success && data.paymentStatus === 'PAID' && !cleared.current) {
-          cleared.current = true
-          clear()
+    const lookup = async () => {
+      const returned = checkoutReturn.current
+      if (
+        success &&
+        returned?.token === query &&
+        !recovered.current.has(query)
+      ) {
+        try {
+          const confirmation = await request<{ paid: boolean }>(
+            '/api/shop/complete',
+            {
+              method: 'POST',
+              body: JSON.stringify(returned),
+              signal: controller.signal,
+            },
+          )
+          if (confirmation.paid) recovered.current.add(query)
+        } catch {
+          if (controller.signal.aborted) return null
+          setError(
+            t(
+              'Payment confirmation is still being checked. Refresh this page or use the link in your confirmation email.',
+              '決済状況を確認中です。ページを再読み込みするか、注文確認メールのリンクをご利用ください。',
+            ),
+          )
         }
+      }
+      return request<PublicOrder>(
+        '/api/shop/track?token=' + encodeURIComponent(query),
+        { signal: controller.signal },
+      )
+    }
+    lookup()
+      .then((data) => {
+        if (controller.signal.aborted || !data) return
+        setOrder(data)
+        if (success && data.paymentStatus === 'PAID')
+          completeCheckout(query.split('.')[0])
       })
       .catch((e) => {
         if (!controller.signal.aborted)
@@ -1119,7 +1175,7 @@ export function Track({ success = false }: { success?: boolean }) {
         if (!controller.signal.aborted) setBusy(false)
       })
     return () => controller.abort()
-  }, [query, refresh, success]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [query, refresh, success, ready]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!success || !order || order.paymentStatus !== 'PENDING') return
     const timeout = setTimeout(() => setRefresh((v) => v + 1), 5000)

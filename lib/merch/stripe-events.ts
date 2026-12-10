@@ -5,9 +5,45 @@ import { prisma } from '@/lib/prisma'
 import { getStripe } from '@/lib/stripe'
 import { ShopError } from './rules'
 import { queueNotice } from './email'
+import { reconcileReturnRefunds } from './returns'
 
 export async function processApparelEvent(
   event: Stripe.Event,
+): Promise<boolean> {
+  return handleApparelEvent(event)
+}
+
+export async function verifyCheckoutPayment(sessionId: string): Promise<boolean> {
+  const session = await getStripe().checkout.sessions.retrieve(sessionId)
+  if (session.metadata?.orderType !== 'apparel')
+    throw new ShopError('Apparel metadata mismatch.', 409)
+  // Recovery and webhook delivery use identical validation. The stable recovery
+  // event ID makes reloads idempotent without pretending a URL is a paid event.
+  await handleApparelEvent({
+    id: 'checkout:' + session.id,
+    type: 'checkout.session.completed',
+    data: { object: session },
+  }, session)
+  return session.payment_status === 'paid'
+}
+
+export async function refreshApparelRefunds(paymentIntentId: string) {
+  const payment = await getStripe().paymentIntents.retrieve(paymentIntentId)
+  if (payment.metadata.orderType !== 'apparel')
+    throw new ShopError('Apparel payment identity mismatch.', 409)
+  const charge = typeof payment.latest_charge === 'string'
+    ? payment.latest_charge : payment.latest_charge?.id
+  if (!charge) throw new ShopError('Refund payment charge is unavailable.', 503)
+  await handleApparelEvent({
+    id: 'refund-recovery:' + paymentIntentId,
+    type: 'charge.refunded',
+    data: { object: { id: charge } as Stripe.Charge },
+  })
+}
+
+async function handleApparelEvent(
+  event: Pick<Stripe.Event, 'id' | 'type' | 'data'>,
+  verifiedSession?: Stripe.Checkout.Session,
 ): Promise<boolean> {
   const supported = [
     'checkout.session.completed',
@@ -18,7 +54,7 @@ export async function processApparelEvent(
   if (supported.includes(event.type)) {
     const reference = event.data.object as Stripe.Checkout.Session
     if (reference.metadata?.orderType !== 'apparel') return false
-    const session = await getStripe().checkout.sessions.retrieve(reference.id)
+    const session = verifiedSession || await getStripe().checkout.sessions.retrieve(reference.id)
     const id = session.metadata?.merchOrderId
     if (!id || session.metadata?.orderType !== 'apparel')
       throw new ShopError('Apparel metadata mismatch.', 409)
@@ -184,6 +220,12 @@ export async function processApparelEvent(
     })
     if (refunds.has_more)
       throw new ShopError('Refund history requires manual reconciliation.', 409)
+    if (refunds.data.some((refund) => refund.currency !== 'cad' || !Number.isSafeInteger(refund.amount) || refund.amount < 0))
+      throw new ShopError('Refund history is invalid.', 409)
+    await reconcileReturnRefunds(order.id, refunds.data)
+    const returnCase = await prisma.merchReturn.findUnique({ where: { orderId: order.id } })
+    const reviewedReturn = returnCase && refunds.data.some((refund) =>
+      refund.id === returnCase.stripeRefundId && refund.status === 'succeeded')
     const succeeded = refunds.data
       .filter((r) => r.status === 'succeeded')
       .reduce((total, r) => total + r.amount, 0)
@@ -208,7 +250,7 @@ export async function processApparelEvent(
         },
       })
       await prisma.fulfillmentJob.updateMany({
-        where: { orderId: order.id, status: { not: 'DONE' } },
+        where: { orderId: order.id, status: { notIn: ['DONE', 'CANCELLING', 'CANCELLED'] } },
         data: { status: 'HELD' },
       })
       await queueNotice(order.id, 'error', 'refund-review')
@@ -226,7 +268,7 @@ export async function processApparelEvent(
       })
       if (updated.count) {
         await tx.fulfillmentJob.updateMany({
-          where: { orderId: order.id, status: { not: 'DONE' } },
+          where: { orderId: order.id, status: { notIn: ['DONE', 'CANCELLING', 'CANCELLED'] } },
           data: { status: 'HELD' },
         })
         await tx.merchNotification.upsert({
@@ -239,8 +281,24 @@ export async function processApparelEvent(
           update: {},
         })
       }
+      // A full refund initiated in Stripe must also stop any remote order.
+      // This durable intent never creates another refund: authoritative history
+      // already contains the full amount. Reviewed shipped returns are excluded.
+      if (full && !reviewedReturn) {
+        await tx.merchOrder.update({
+          where: { id: order.id },
+          data: { cancelRefundRequestedAt: order.cancelRefundRequestedAt || new Date() },
+        })
+        await tx.fulfillmentJob.upsert({
+          where: { orderId: order.id }, create: { orderId: order.id, status: 'CANCEL_READY' }, update: {},
+        })
+        await tx.fulfillmentJob.updateMany({
+          where: { orderId: order.id, status: { notIn: ['RUNNING', 'CANCELLING', 'CANCELLED'] } },
+          data: { status: 'CANCEL_READY', attempts: 0, nextAttemptAt: new Date() },
+        })
+      }
     })
-    if (order.printfulOrderId && order.fulfillmentStatus !== 'CANCELLED')
+    if (order.fulfillmentStatus !== 'CANCELLED' && !reviewedReturn)
       await queueNotice(order.id, 'error', 'refund-requires-cancellation')
     return true
   }

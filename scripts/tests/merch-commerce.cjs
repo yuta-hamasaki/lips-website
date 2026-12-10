@@ -308,6 +308,97 @@ test('Printful client sets server-only store context; an ambiguous mutation is n
   await assert.rejects(failed.printful('/orders', { method: 'POST' }), /504/)
   assert.equal(calls, 2)
 })
+test('ready Printful artwork with a null checksum retains file and placement identity', () => {
+  const file = {
+    id: 1137593917,
+    type: 'front_dtfabric',
+    status: 'ok',
+    hash: null,
+  }
+  const snapshot = configurationHash({ files: [file] })
+  assert.equal(
+    snapshot,
+    configurationHash({
+      files: [{ ...file, hash: undefined }, { type: 'preview', hash: null }],
+    }),
+  )
+  for (const change of [
+    { id: 1137593918 },
+    { type: 'back_dtfabric' },
+    { position: { width: 100, height: 100, top: 10, left: 0 } },
+    { options: [{ id: 'template_type', value: 'native' }] },
+  ])
+    assert.notEqual(
+      snapshot,
+      configurationHash({ files: [{ ...file, ...change }] }),
+    )
+  assert.notEqual(
+    snapshot,
+    configurationHash({
+      files: [file],
+      options: [{ id: 'embroidery_type', value: 'flat' }],
+    }),
+  )
+  // Existing snapshots with a checksum keep exactly the same fingerprint.
+  const previous = crypto.createHash('sha256').update(JSON.stringify({
+    files: [{
+      hash: 'artwork-hash', id: 9, options: [], position: null, type: 'default',
+    }],
+    options: [],
+  })).digest('hex')
+  assert.equal(configurationHash(printConfig), previous)
+})
+test('missing artwork identities and files that are not ready still block checkout', () => {
+  const ready = {
+    id: 1137593917,
+    type: 'front_dtfabric',
+    status: 'ok',
+    hash: null,
+  }
+  for (const change of [
+    { id: null }, { id: 0 }, { id: '1137593917' }, { type: '' }, { hash: {} },
+  ])
+    assert.throws(
+      () => configurationHash({ files: [{ ...ready, ...change }] }),
+      /Print file identity/,
+    )
+  for (const status of ['waiting', 'failed', 'unknown', undefined])
+    assert.throws(
+      () => configurationHash({ files: [{ ...ready, status }] }),
+      /Print file is not ready/,
+    )
+  assert.throws(
+    () => configurationHash({ files: [{ ...printConfig.files[0], status: 'failed' }] }),
+    /Print file is not ready/,
+  )
+  assert.throws(
+    () => configurationHash({ files: [{ type: 'preview', hash: null }] }),
+    /No production artwork/,
+  )
+})
+test('quote accepts ready generated artwork without a checksum and saves its fingerprint', async () => {
+  const config = {
+    files: [{ id: 1137593917, type: 'front_dtfabric', status: 'ok', hash: null }],
+  }
+  let saved
+  const db = {
+    productVariant: { findMany: async () => [variant] },
+    merchOrder: { create: async ({ data }) => { saved = data } },
+  }
+  const printful = async (path) => {
+    const result = await pf(path)
+    return path.startsWith('/store/variants/') ? { ...result, ...config } : result
+  }
+  const quote = await checkoutModule(db, {}, printful).createQuote({
+    items: [{ variantId: 'v1', quantity: 1 }],
+    recipient,
+  })
+  assert.equal(quote.total, 5800)
+  assert.equal(
+    saved.items.create[0].printfulConfigHash,
+    configurationHash(config),
+  )
+})
 test('quote ignores supplied prices and preserves a 64-bit Sync Variant ID through Printful JSON and the order snapshot', async () => {
   let saved
   const db = {
@@ -558,6 +649,7 @@ function webhookHarness(overrides = {}) {
     },
     './rules': rules,
     './email': { queueNotice: async () => {} },
+    './returns': { reconcileReturnRefunds: async () => {} },
   })
   return { o, session, jobs, notices, api }
 }
@@ -617,8 +709,13 @@ function fulfillmentHarness({
   confirmTimeout = false,
   cost = '28.00',
   status = 'draft',
+  config = printConfig,
 } = {}) {
-  const o = order({ paymentStatus: 'PAID', stripePaymentIntentId: 'pi_1' }),
+  const o = order({
+      paymentStatus: 'PAID',
+      stripePaymentIntentId: 'pi_1',
+      items: [{ ...item, printfulConfigHash: configurationHash(config) }],
+    }),
     job = { status: 'READY', attempts: 0, lockToken: null, lockedAt: null }
   let remote = remoteInitially ? makeRemote() : null,
     creates = 0,
@@ -636,7 +733,7 @@ function fulfillmentHarness({
       items: [
         {
           ...item,
-          ...printConfig,
+          ...config,
           external_id: item.id,
           sync_variant_id: 5701868184,
           variant_id: 22,
@@ -652,13 +749,15 @@ function fulfillmentHarness({
       findUniqueOrThrow: async () => o,
       update: async ({ data }) => Object.assign(o, data),
     },
+    merchReturn: { findUnique: async () => null },
     fulfillmentJob: {
       findUnique: async () => job,
+      upsert: async () => job,
       updateMany: async ({ where, data }) => {
         if (where.lockToken && job.lockToken !== where.lockToken)
           return { count: 0 }
-        if (data.status === 'RUNNING') {
-          if (job.status !== 'READY') return { count: 0 }
+        if (data.status === 'RUNNING' || data.status === 'CANCELLING') {
+          if (!['READY', 'CANCEL_READY'].includes(job.status)) return { count: 0 }
           Object.assign(job, data, { attempts: job.attempts + 1 })
         } else Object.assign(job, data)
         return { count: 1 }
@@ -675,7 +774,7 @@ function fulfillmentHarness({
         variant_id: 22,
         synced: true,
         is_ignored: false,
-        ...printConfig,
+        ...config,
       }
     if (path.startsWith('/orders?')) {
       creates++
@@ -735,6 +834,17 @@ test('test-mode payments stay held even with production manufacturing flags enab
   assert.equal(h.job.status, 'HELD')
   assert.equal(h.o.fulfillmentStatus, 'HELD')
   assert.deepEqual(h.counts(), { creates: 0, confirms: 0 })
+})
+test('fulfillment compares ready null-checksum artwork in the variant and order responses', async () => {
+  const h = fulfillmentHarness({
+    live: true,
+    config: {
+      files: [{ id: 1137593917, type: 'front_dtfabric', status: 'ok', hash: null }],
+    },
+  })
+  await h.api.runFulfillment(id)
+  assert.equal(h.job.status, 'DONE')
+  assert.deepEqual(h.counts(), { creates: 1, confirms: 1 })
 })
 test('ambiguous Printful creation recovers the existing external ID without another draft', async () => {
   const h = fulfillmentHarness({ live: true, timeout: true })
@@ -856,7 +966,8 @@ test('pending refunds do not mark an order refunded; succeeded partial/full refu
         return { count: 1 }
       },
     },
-    fulfillmentJob: { updateMany: async () => ({ count: 1 }) },
+    fulfillmentJob: { updateMany: async () => ({ count: 1 }), upsert: async () => ({}) },
+    merchReturn: { findUnique: async () => null },
     merchNotification: {
       upsert: async ({ where, create }) => notices.set(where.dedupeKey, create),
     },
@@ -880,7 +991,7 @@ test('pending refunds do not mark an order refunded; succeeded partial/full refu
     refunds: {
       list: async () => ({
         has_more: false,
-        data: [{ status: refundStatus, amount }],
+        data: [{ status: refundStatus, amount, currency: 'cad' }],
       }),
     },
   }
@@ -890,6 +1001,7 @@ test('pending refunds do not mark an order refunded; succeeded partial/full refu
     '@prisma/client': { Prisma: {} },
     './rules': rules,
     './email': { queueNotice: async () => {} },
+    './returns': { reconcileReturnRefunds: async () => {} },
   })
   const event = {
     id: 'evt_refund',
@@ -938,6 +1050,8 @@ test('forged Printful callbacks and unauthenticated admin writes are refused bef
           called = true
         },
       },
+      '@/lib/merch/returns': { recordPackageReturn: async () => { called = true } },
+      '@/lib/merch/dispatch': { scheduleMerchJobs: () => { called = true } },
       '@/lib/merch/http': http,
       '@/lib/merch/rules': rules,
     },
@@ -962,6 +1076,7 @@ test('forged Printful callbacks and unauthenticated admin writes are refused bef
     '@/lib/merch/sync': {},
     '@/lib/merch/fulfillment': {},
     '@/lib/merch/email': {},
+    '@/lib/merch/dispatch': {},
     '@/lib/merch/rules': rules,
   })
   assert.equal((await admin.POST({})).status, 401)

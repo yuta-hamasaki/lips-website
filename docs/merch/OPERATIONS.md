@@ -19,7 +19,7 @@ For the opt-in database test, use an empty disposable database named exactly lip
 
 ## Database and provider setup
 
-1. Inspect prisma/migrations/20261207000000_add_apparel/migration.sql, 20261207010000_snapshot_printful_configuration/migration.sql and 20261208000000_widen_printful_sync_variant_ids/migration.sql. They create only apparel tables/enums/constraints, two collections and an artwork configuration snapshot column, then widen the two Sync Variant ID columns to BIGINT. They do not alter ticket tables or seed saleable sample products. Existing installations also need the widening migration: real Printful Sync Variant IDs exceed the 32-bit integer limit. Regenerate Prisma Client and restart the app after applying it.
+1. Inspect the apparel migrations, including `20261209000000_add_merch_returns`. The latest adds a reviewed return case and four nullable cancellation/refund recovery fields; existing order values are retained. They do not alter ticket tables or seed saleable sample products. Existing installations also need the BIGINT migration: real Printful Sync Variant IDs exceed the 32-bit integer limit. Regenerate Prisma Client and restart the app after applying migrations. Do not run the new client against a database missing the new columns.
 2. Create and verify a restorable database backup using the existing backup procedure. Apply the migration to a disposable development/staging PostgreSQL database first. Regenerate Prisma Client and inspect migration status.
 3. **Obtain explicit owner approval before applying production migrations.** Once approved, use the existing npm run db:deploy procedure against the intended database. Never run migrate dev or db push against production.
 4. Create a Printful Manual/API Store and configure its store currency to CAD. Prepare actual product artwork and Sync Products in Printful. Use a server-only private token with sync_products/read and orders permissions; add webhooks permissions only if configuring webhooks through the API.
@@ -48,7 +48,11 @@ Configure Printful callbacks to the HTTPS origin plus /api/printful/webhook?secr
 
 Disable or redact callback URL query strings in hosting/access logs so the secret is not exposed. Never record webhook bodies, authorization headers, delivery addresses or guest tracking tokens in logs.
 
-Set an external scheduler to POST /api/merch/jobs every minute with Authorization: Bearer MERCH_JOB_SECRET. No scheduler is created automatically. Jobs are durable; delivery of a Stripe webhook only commits paid state plus a job/outbox item. The host must support the route's maxDuration=300 or use a compatible worker host. Monitor oldest READY job, FAILED/HELD jobs, outbox REVIEW records and callback failures.
+Set an external scheduler to GET or POST /api/merch/jobs every minute with Authorization: Bearer MERCH_JOB_SECRET. The route also accepts a separately configured CRON_SECRET, for hosts such as Vercel that supply that header automatically. Protect either secret with at least 32 random characters. Check the host's plan supports the requested cadence and maxDuration=300. No hosted scheduler is created automatically.
+
+Stripe and Printful callbacks now schedule an immediate worker wake-up after the response. A verified Checkout return also recovers delayed payment notifications through the same payment checks and database transaction. The database jobs/outbox remain the durable source of work: request-process interruption is recovered by the scheduled worker, not by relying on the browser staying open. Verify one actual scheduled request and its HTTP 200 response before opening live checkout.
+
+For a host with a process supervisor, `npm run merch:worker` runs the authenticated worker every minute without overlapping requests. Load the deployment environment before starting it, for example `node --env-file=.env.production.local scripts/run-merch-worker.mjs`. `--once` performs a single batch and exits nonzero on failure. Configure process restart and failure monitoring; starting a terminal command alone is not a durable production service. Monitor oldest READY/CANCEL_READY work, FAILED/HELD/CANCEL_REVIEW jobs, pending return refunds, outbox REVIEW records and callback failures.
 
 ## Recovery
 
@@ -57,11 +61,28 @@ Set an external scheduler to POST /api/merch/jobs every minute with Authorizatio
 - HELD test orders cannot be released into manufacturing. HELD live drafts can be retried after approved production settings are enabled.
 - Fix a provider/configuration error, then use the authenticated manual retry control. A running lease cannot be claimed by another worker. Automatic retries use bounded exponential delays and stop after eight attempts.
 - Use Printful refresh to reconcile an order with authoritative API data. Shipments are upserted by provider shipment ID and generate deduplicated notifications.
-- To cancel and fully refund, type the displayed confirmation phrase in the order. This saves a cancellation request before doing remote work. A current worker blocks the refund; retry after it stops. Draft orders are cancelled remotely first. Orders already submitted/in production require direct Printful cancellation and reconciliation before proceeding.
-- Stripe refund creation is a request. Only authoritative succeeded refunds change refunded amounts. Pending/failed refunds stop unsubmitted fulfillment and notify an administrator. Refunds issued directly in Stripe can require manual Printful cancellation; the system flags this for review.
+- To cancel and refund the remaining paid amount, type the displayed confirmation phrase in the order. The cancellation intent and job commit together. An active worker observes the request at its next fence; cancellation resumes after its lease releases. Printful draft/pending orders are cancelled and their identity verified before any Stripe refund. Missing expected orders and orders already in review/production require operator review. Never interpret an accepted request as a completed refund.
+- Cancellation retries inspect Stripe's complete refund history, wait for pending refunds and retain the original request amount/idempotency key. Unknown outcomes older than 23 hours stop in CANCEL_REVIEW; inspect Stripe before any manual replacement refund. A stale final-attempt job is surfaced for review instead of remaining RUNNING indefinitely.
+- Stripe refund creation is a request. Only authoritative succeeded refunds change refunded amounts. Pending/failed refunds stop unsubmitted fulfillment and notify an administrator. A full refund initiated directly in Stripe also queues durable remote cancellation, without requesting another refund. Partial external refunds require review rather than automatically refunding the rest. A reviewed shipped return refund does not attempt to cancel completed production.
 - Emails use a durable outbox, stable Resend idempotency keys and persisted message content. Uncertain deliveries older than 23 hours enter REVIEW. Check Resend history before typing RESEND; the provider's idempotency window is finite and duplicates are possible after it expires.
 - Fees can be unavailable at the first paid webhook. The fulfillment worker retrieves the payment and balance transaction again before manufacturing.
 - If a print file, placement or production option changes after a quote, checkout/confirmation stops. Review the real Printful draft against the approved artwork rather than bypassing this guard. Provider normalization can also cause a mismatch and must be verified with actual store products during staging.
+
+## Returns
+
+Use the return section in `/admin/merch-orders/{id}` for shipped orders. Record the customer's request and the seller's policy/quality review, explicitly approve the amount, and either record receipt of the returned goods or explicitly waive physical return. The refund button requires typing the order-specific confirmation phrase. Recording a carrier return does not approve a customer's refund.
+
+Printful `package_returned` callbacks are checked against the re-fetched order and its shipment IDs, then open a review case and alert the administrator. Callback reasons remain unverified hints requiring review. Repeated callbacks are deduplicated by order/shipment, including changed retry counters. Additional returned shipments are retained in the case notes.
+
+Return refunds persist their approved amount and request identity before contacting Stripe. The worker resumes an already approved interrupted request, polls pending refunds, and recovers the order ledger if the Stripe webhook is delayed. Provider-confirmed refunds remain `REFUND_CONFIRMED` until order/notification reconciliation finishes, then become `REFUNDED`. Failed, mismatched or ambiguous old requests enter REVIEW and require checking provider history.
+
+One durable return case is supported per order, with an approved partial or full refund. Further returns after a completed case, exchanges/reprints, physical return labels and Printful claims require operator coordination. This implementation does not invent return eligibility or automatically create replacement production orders.
+
+## Purchase completion
+
+The bag saves the quote's item identities and quantities before redirecting to Stripe. Only an authenticated server-confirmed PAID order settles that snapshot; failed/cancelled/pending checkouts preserve it. Settlement is persisted with the bag, so reloads and old completion links cannot clear subsequent additions. New quantities, other products and removed/re-added lines are preserved.
+
+For an explicit provider sandbox check, set `MERCH_STRIPE_SANDBOX_TEST=1`, `MERCH_STRIPE_TEST_KEY=sk_test_...` and the dedicated `MERCH_TEST_DATABASE_URL`, then run `node --test scripts/tests/merch-stripe-sandbox.cjs`. It creates one real Stripe TEST payment and TEST refunds, with no Printful mutations or email delivery. Never supply a live key. Run the complete database suite with `--test-concurrency=1` because reporting assertions inspect the dedicated database as a whole.
 
 ## Approval checklist
 

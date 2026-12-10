@@ -45,3 +45,11 @@ Preview garment graphics are local SVG concepts, never real Printful listings. R
 Administrative revenue by product/collection is gross item-price revenue before discount/refund allocation. Overall profit is an estimate, including recorded provider costs. Refund tax adjustments, unknown fees, manufacturing refunds and accounting reconciliation require seller review. This dashboard is operational reporting, not a tax ledger.
 
 The 200-product admin overview and 1,000-product bulk import have explicit bounds. Larger stores can sync individual products; catalog pagination and background import would be a separate scale-up.
+
+## December 9 reliability changes
+
+Checkout completion stores a quote-scoped bag snapshot, verifies the Checkout Session against the signed order link on the server, and consumes only purchased line quantities once. Payment webhooks and success-return recovery share validation and idempotent job/outbox writes. Webhook request completion wakes the worker immediately; authenticated GET/POST scheduling or the supervised worker script remains required for recovery.
+
+Fulfillment completion and its notification commit atomically. Printful review states are recognized, failure/hold alerts are deduplicated, and stale final-attempt leases become visible review work. Cancellation uses persistent refund intent separate from manufacturing-blocking refund flags, leased jobs, remote cancellation verification, complete Stripe refund history and a fixed amount/idempotency key. External full refunds also schedule remote cancellation; partial refunds do not authorize refunding the remaining balance.
+
+`MerchReturn` adds one reviewed case per order. Authenticated, same-origin administrative actions record approval, receipt or a return waiver and an explicit refund amount. Carrier return callbacks open review only. Approved refund attempts survive crashes before submission and after provider success; scheduled polling completes both the case and order ledger. Failed or ambiguous old attempts require operator review, with no automatic replacement manufacturing or policy decisions. Apply `20261209000000_add_merch_returns` before running the regenerated client.

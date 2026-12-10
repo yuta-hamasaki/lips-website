@@ -155,17 +155,30 @@ export function configurationHash(value: {
         (f as { type?: string }).type !== 'preview',
     )
     .map((f) => {
+      const hash = f.hash ?? null
       if (
         !Number.isSafeInteger(f.id) ||
         Number(f.id) <= 0 ||
         typeof f.type !== 'string' ||
-        typeof f.hash !== 'string'
+        !f.type.trim() ||
+        (hash !== null && (typeof hash !== 'string' || !hash))
       )
         throw new ShopError('Print file identity is unavailable.', 409)
+      // Generated Sync Variant artwork can be ready with a null checksum.
+      // Keep its file ID and placement in the snapshot; never use a preview URL
+      // as a substitute or accept an unprocessed file without a checksum.
+      if (
+        (f.status !== undefined && f.status !== 'ok') ||
+        (hash === null && f.status !== 'ok')
+      )
+        throw new ShopError(
+          'Print file is not ready. Please try again after Printful finishes processing it.',
+          409,
+        )
       return {
         id: f.id,
         type: f.type,
-        hash: f.hash,
+        hash,
         position: f.position || null,
         options: f.options || [],
       }

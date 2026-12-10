@@ -22,11 +22,17 @@ export default async function OrderPage({
         items: true,
         shipments: true,
         job: true,
+        returnCase: true,
         notifications: { orderBy: { createdAt: 'asc' } },
       },
     })
   if (!o) notFound()
   const address = o.recipient as unknown as Recipient
+  const returns = o.returnCase
+  const returnAction = (kind: string) => <>
+    <input type="hidden" name="action" value={kind} />
+    <input type="hidden" name="id" value={id} />
+  </>
   const action = (kind: string, label: string) => (
     <form method="post" action="/api/admin/merch">
       <input type="hidden" name="action" value={kind} />
@@ -44,7 +50,12 @@ export default async function OrderPage({
             {q.error}
           </p>
         )}
-        {q.saved && <p role="status">処理が完了しました。</p>}
+        {q.saved && <p role="status">操作を受け付けました。下の最新状態をご確認ください。</p>}
+        {o.cancelRefundRequestedAt && o.job?.status !== 'CANCELLED' && (
+          <p role="status">
+            キャンセル・返金の要求を記録しています。Printfulの停止確認とStripeの返金完了まで処理を継続します。要対応の表示がある場合は内容を確認してください。
+          </p>
+        )}
         <p>
           決済: {o.paymentStatus} · 製造・配送: {o.fulfillmentStatus}
           <br />
@@ -195,7 +206,7 @@ export default async function OrderPage({
         <div className={s.card}>
           <h2>キャンセル・全額返金</h2>
           <p>
-            製造前の注文に限り、Printfulのキャンセル確認後にStripeへ全額返金を依頼します。製造開始済み・状態不明の場合は停止します。Printful側で対応後に再度確認してください。
+            製造前の下書き・受付待ち注文に限り、Printfulのキャンセル確認後にStripeへ未返金分の返金を依頼します。製造開始済み・状態不明の場合は停止します。Printful側で対応後に再度確認してください。発送後の返品は下の返品対応を使用してください。
           </p>
           <form method="post" action="/api/admin/merch">
             <input type="hidden" name="action" value="refund" />
@@ -215,9 +226,67 @@ export default async function OrderPage({
                 !['PAID', 'PARTIALLY_REFUNDED'].includes(o.paymentStatus)
               }
             >
-              キャンセル・全額返金を実行
+              キャンセル・返金を依頼
             </button>
           </form>
+        </div>
+        <div className={s.card}>
+          <h2>返品・不良品対応</h2>
+          <p>
+            購入者からの連絡を受けたら、公開済みの返品条件とPrintful側の対応を確認して記録してください。配送会社の返送通知だけでは返金しません。返送先の案内や交換品の手配は個別に確認が必要です。
+          </p>
+          {!returns ? (
+            <form method="post" action="/api/admin/merch-returns" className={s.form}>
+              {returnAction('open')}
+              <label>購入者の申告内容・受付理由
+                <textarea name="reason" required maxLength={4000} rows={3} />
+              </label>
+              <button className="outline-button" disabled={!o.paidAt || !['PARTIALLY_SHIPPED', 'SHIPPED', 'DELIVERED'].includes(o.fulfillmentStatus)}>返品対応を記録</button>
+            </form>
+          ) : <>
+            <p>状態: {returns.status === 'REFUND_CONFIRMED' ? 'Stripe返金確認済み・注文記録の照合待ち' : returns.status}<br />受付: {returns.createdAt.toISOString()} · {returns.source}</p>
+            <p>{returns.reason}</p>
+            {returns.reviewNotes && <pre>{returns.reviewNotes}</pre>}
+            <p>承認した返金額: {money(returns.refundAmount)}<br />
+              返送: {returns.returnRequired ? (returns.receivedAt ? '受領済み' : '必要・未受領') : '返送不要と判断'}<br />
+              Stripe返金ID: {returns.stripeRefundId || '未確認'}
+            </p>
+            {returns.lastError && <p role="alert" className={s.error}>{returns.lastError}</p>}
+            {['OPEN', 'APPROVED'].includes(returns.status) && !returns.refundAttemptId && <>
+              <form method="post" action="/api/admin/merch-returns" className={s.form}>
+                {returnAction('approve')}
+                <label>返金額（CAD・税と送料の扱いも確認）
+                  <input name="amount" type="number" min="0.01" step="0.01" max={((o.total - o.refundAmount) / 100).toFixed(2)} defaultValue={returns.refundAmount ? (returns.refundAmount / 100).toFixed(2) : ''} required />
+                </label>
+                <label><span><input type="checkbox" name="returnRequired" defaultChecked={returns.returnRequired} /> 返送を受け取ってから返金する</span></label>
+                <label>返品条件・対象商品・数量・Printful対応・返金額の確認記録（返送不要なら理由も記載）
+                  <textarea name="notes" required maxLength={4000} rows={3} />
+                </label>
+                <button className="outline-button">返品・返金額を承認</button>
+              </form>
+              <form method="post" action="/api/admin/merch-returns" className={s.form}>
+                {returnAction('reject')}
+                <label>対応を終了する理由（返金なし）<textarea name="notes" required maxLength={4000} rows={2} /></label>
+                <button className="outline-button">返金せず終了</button>
+              </form>
+            </>}
+            {returns.status === 'APPROVED' && returns.returnRequired && <form method="post" action="/api/admin/merch-returns" className={s.form}>
+              {returnAction('received')}
+              <label>受領した商品・数量・状態の記録<textarea name="notes" required maxLength={4000} rows={3} /></label>
+              <label>確認のため RECEIVED {o.orderNumber} と入力<input className={s.confirmation} name="confirm" required autoComplete="off" /></label>
+              <button className="outline-button">返送を受領済みにする</button>
+            </form>}
+            {(returns.status === 'RECEIVED' || (returns.status === 'APPROVED' && !returns.returnRequired) || returns.status === 'REFUND_PENDING') && <form method="post" action="/api/admin/merch-returns" className={s.form}>
+              {returnAction('refund')}
+              <p>承認額のみをStripeへ返金依頼します。返金完了はStripeの結果で確認します。</p>
+              <label>確認のため RETURN REFUND {o.orderNumber} と入力<input className={s.confirmation} name="confirm" required autoComplete="off" /></label>
+              <button className="outline-button">{returns.status === 'REFUND_PENDING' ? '返金依頼の状況を再確認' : '承認した返品の返金を実行'}</button>
+            </form>}
+            {returns.refundAttemptId && <form method="post" action="/api/admin/merch-returns">
+              {returnAction('refresh')}
+              <button className="outline-button">Stripe返金状況を照合</button>
+            </form>}
+          </>}
         </div>
       </section>
     </main>
