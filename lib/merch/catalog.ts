@@ -9,7 +9,6 @@ export async function getShopProducts(): Promise<ShopProduct[]> {
   const products = await prisma.product.findMany({
     where: { published: true, discontinued: false },
     include: {
-      collection: true,
       images: { orderBy: { position: 'asc' } },
       variants: true,
     },
@@ -20,11 +19,7 @@ export async function getShopProducts(): Promise<ShopProduct[]> {
     slug: p.slug,
     name: p.name,
     description: p.description,
-    collection: {
-      slug: p.collection.slug,
-      name: p.collection.name,
-      description: p.collection.description,
-    },
+    collection: collections[0],
     category: p.category,
     material: p.material,
     care: p.care,
@@ -48,7 +43,4 @@ export async function getShopProducts(): Promise<ShopProduct[]> {
 }
 export async function getShopProduct(slug: string) {
   return (await getShopProducts()).find((p) => p.slug === slug)
-}
-export async function getShopCollections() {
-  return collections
 }

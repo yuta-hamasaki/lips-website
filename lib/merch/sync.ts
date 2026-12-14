@@ -95,7 +95,7 @@ export async function syncPrintfulProduct(id: number) {
     })
   }
   const collection = await prisma.collection.findUniqueOrThrow({
-    where: { slug: 'after-hours' },
+    where: { slug: 'apparel' },
   })
   return prisma.$transaction(async (tx) => {
     const existing = await tx.product.findUnique({

@@ -121,7 +121,7 @@ export default async function SizeGuide({
                 : 'The size guide is temporarily unavailable. Please contact LIPS before ordering. サイズガイドは現在確認できません。ご注文前にお問い合わせください。'}
             </p>
           )}
-      <Link href="/shop">Back to the collection ↗</Link>
+      <Link href="/shop/products">Back to all apparel ↗</Link>
     </main>
   )
 }

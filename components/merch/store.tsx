@@ -165,11 +165,6 @@ export function ShopShell({ children }: { children: ReactNode }) {
     <Context.Provider value={bag}>
       <ShopHeader />
       <div className={s.shop} lang={lang}>
-        <nav className={s.collectionNav} aria-label="Collections">
-          <Link href="/shop">Shop all</Link>
-          <Link href="/shop/collections/after-hours">After Hours</Link>
-          <Link href="/shop/collections/essentials">Essentials</Link>
-        </nav>
         {children}
         <ShopFooter />
         <Drawer />
@@ -405,7 +400,7 @@ export function ProductCard({ product: p }: { product: ShopProduct }) {
       </div>
       <div className={s.cardMeta}>
         <div>
-          <p>{p.collection.name}</p>
+          <p>{p.category}</p>
           <h3>{p.name}</h3>
         </div>
         <span>
@@ -427,22 +422,22 @@ export function ProductCard({ product: p }: { product: ShopProduct }) {
 }
 export function ProductGrid({
   products,
-  title = 'The collection.',
+  title = 'All apparel.',
   description = '',
-  collection,
+  headingLevel = 2,
 }: {
   products: ShopProduct[]
   title?: string
   description?: string
-  collection?: string
+  headingLevel?: 1 | 2
 }) {
+  const Heading = headingLevel === 1 ? 'h1' : 'h2'
   const t = useCopy(),
     [category, setCategory] = useState(''),
     [sort, setSort] = useState('newest'),
     [stock, setStock] = useState(false)
   const list = products.filter(
     (p) =>
-      (!collection || p.collection.slug === collection) &&
       (!category || p.category === category) &&
       (!stock || p.variants.some((v) => v.available)),
   )
@@ -459,7 +454,7 @@ export function ProductGrid({
       <div className={s.sectionHeading}>
         <div>
           <p className={s.eyebrow}>LIPS APPAREL / CAD</p>
-          <h2>{title}</h2>
+          <Heading>{title}</Heading>
           <p>{description}</p>
         </div>
         <span>
@@ -517,7 +512,7 @@ export function ProductGrid({
       ) : (
         <div className={s.empty}>
           <h3>
-            {t('A new rhythm is coming.', '新しいコレクションを準備中。')}
+            {t('A new rhythm is coming.', '新しい商品を準備中。')}
           </h3>
           <p>
             {t(
@@ -530,6 +525,23 @@ export function ProductGrid({
     </section>
   )
 }
+export function ApparelCatalog({ products }: { products: ShopProduct[] }) {
+  const t = useCopy()
+  return (
+    <main>
+      <ProductGrid
+        products={products}
+        headingLevel={1}
+        title={t('All apparel.', '服の一覧。')}
+        description={t(
+          'Explore all LIPS apparel.',
+          'LIPSのすべての服を、こちらから。',
+        )}
+      />
+    </main>
+  )
+}
+
 export function ShopHome({ products }: { products: ShopProduct[] }) {
   const t = useCopy()
   return (
@@ -546,7 +558,7 @@ export function ShopHome({ products }: { products: ShopProduct[] }) {
           </h1>
           <p>{t('The feeling stays. Wear it.', '夜の余韻を、日常に。')}</p>
           <Link className={s.primary} href="#catalog">
-            {t('Explore the collection', 'コレクションを見る')} ↗
+            {t('Explore all apparel', '服の一覧を見る')} ↗
           </Link>
         </div>
         <div className={s.heroArt}>
@@ -554,30 +566,13 @@ export function ShopHome({ products }: { products: ShopProduct[] }) {
             src={products[0]?.images[1]?.url || '/merch/black-tee-back.svg'}
             alt={products[0]?.images[1]?.alt || 'LIPS apparel design concept'}
           />
-          <span>01 / AFTER HOURS</span>
+          <span>LIPS APPAREL</span>
         </div>
       </section>
       <ProductGrid
         products={products}
         title={t('New in rotation.', '新しいリズム。')}
       />
-      <div className={s.collectionPanels}>
-        {[
-          ['after-hours', 'AFTER HOURS', 'From the night. For the culture.'],
-          ['essentials', 'ESSENTIALS', 'Less noise. More you.'],
-        ].map(([slug, name, copy]) => (
-          <Link
-            key={slug}
-            href={'/shop/collections/' + slug}
-            className={slug === 'essentials' ? s.essentialPanel : s.afterPanel}
-          >
-            <p>THE COLLECTION</p>
-            <h2>{name}</h2>
-            <span>{copy}</span>
-            <b>Explore ↗</b>
-          </Link>
-        ))}
-      </div>
       <section className={s.catalog}>
         <div className={s.sectionHeading}>
           <h2>{t('In the spotlight.', 'ピックアップ。')}</h2>
@@ -595,8 +590,8 @@ export function ShopHome({ products }: { products: ShopProduct[] }) {
         <h2>{t('The night is just\nthe beginning.', '夜は、はじまり。')}</h2>
         <p>
           {t(
-            'Born from the dance floor in Vancouver. LIPS brings hip-hop, R&B and Japanese street culture into the everyday. Two collections. One point of view.',
-            'バンクーバーのダンスフロアから生まれたLIPS。HIP-HOP、R&B、日本のストリートカルチャーを日常へ。2つのコレクションに、ひとつの想い。',
+            'Born from the dance floor in Vancouver. LIPS brings hip-hop, R&B and Japanese street culture into the everyday.',
+            'バンクーバーのダンスフロアから生まれたLIPS。HIP-HOP、R&B、日本のストリートカルチャーを日常へ。',
           )}
         </p>
         <a
@@ -633,8 +628,8 @@ export function ProductDetail({ product: p }: { product: ShopProduct }) {
     <main className={s.page}>
       <div className={s.breadcrumb}>
         <Link href="/shop">Shop</Link> /{' '}
-        <Link href={'/shop/collections/' + p.collection.slug}>
-          {p.collection.name}
+        <Link href="/shop/products">
+          {t('All apparel', '服の一覧')}
         </Link>
       </div>
       <section className={s.detail}>
@@ -661,7 +656,7 @@ export function ProductDetail({ product: p }: { product: ShopProduct }) {
           </div>
         </div>
         <div className={s.details}>
-          <p className={s.eyebrow}>{p.collection.name}</p>
+          <p className={s.eyebrow}>{p.category}</p>
           <h1>{p.name}</h1>
           <p className={s.price}>
             {variant
@@ -788,7 +783,7 @@ export function Cart() {
         <div className={s.empty}>
           <p>{t('Your bag is empty.', 'バッグは空です。')}</p>
           <Link href="/shop" className={s.primary}>
-            Explore the collection ↗
+            Browse all apparel ↗
           </Link>
         </div>
       ) : (
@@ -1274,7 +1269,7 @@ export function Track({ success = false }: { success?: boolean }) {
         </section>
       )}
       <Link className={s.textLink} href="/shop">
-        Back to the collection ↗
+        Back to all apparel ↗
       </Link>
     </main>
   )

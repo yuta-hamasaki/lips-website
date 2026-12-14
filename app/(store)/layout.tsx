@@ -6,7 +6,7 @@ export const metadata: Metadata = {
     template: '%s | LIPS Apparel',
   },
   description:
-    'Vancouver culture, worn everyday. Discover After Hours and Essentials by LIPS.',
+    'Vancouver culture, worn everyday. Discover apparel by LIPS.',
 }
 export default function StoreLayout({
   children,

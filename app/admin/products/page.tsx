@@ -23,7 +23,7 @@ export default async function ProductsPage({
       </main>
     )
   const products = await prisma.product.findMany({
-    include: { collection: true, variants: true },
+    include: { variants: true },
     orderBy: [{ position: 'asc' }, { createdAt: 'desc' }],
     take: 200,
   })
@@ -51,7 +51,6 @@ export default async function ProductsPage({
             <thead>
               <tr>
                 <th>商品</th>
-                <th>コレクション</th>
                 <th>状態</th>
                 <th>バリエーション</th>
                 <th>Printful</th>
@@ -63,7 +62,6 @@ export default async function ProductsPage({
                   <td>
                     <Link href={'/admin/products/' + p.id}>{p.name} ↗</Link>
                   </td>
-                  <td>{p.collection.name}</td>
                   <td>
                     {p.discontinued
                       ? '販売停止'

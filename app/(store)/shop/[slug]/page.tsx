@@ -18,7 +18,7 @@ export default async function ProductPage({
   const p = await getShopProduct((await params).slug)
   if (!p) notFound()
   const related = (await getShopProducts())
-    .filter((i) => i.id !== p.id && i.collection.slug === p.collection.slug)
+    .filter((i) => i.id !== p.id)
     .slice(0, 3)
   return (
     <>

@@ -128,7 +128,6 @@ export default async function OrdersPage({
         )}
         {[
           ['商品別（上位50件）', analytics.products],
-          ['コレクション別', analytics.collections],
         ].map(([title, rows]) => (
           <div key={String(title)} className={s.card}>
             <h2>{String(title)}</h2>

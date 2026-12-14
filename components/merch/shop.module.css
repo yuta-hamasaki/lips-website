@@ -115,11 +115,6 @@
   font-size: 12px;
   cursor: pointer;
 }
-.shop .collectionNav {
-  justify-content: center;
-  padding: 14px 4%;
-  border-bottom: 1px solid var(--line);
-}
 .eyebrow {
   font-size: 11px;
   color: var(--acid);
@@ -297,43 +292,6 @@
 .swatches small {
   margin-left: 5px;
   font-size: 10px;
-}
-.collectionPanels {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  margin: 20px 4%;
-  gap: 20px;
-}
-.collectionPanels > a {
-  min-height: 290px;
-  padding: 35px;
-  display: flex;
-  flex-direction: column;
-  align-items: start;
-  justify-content: center;
-}
-.afterPanel {
-  background: var(--acid);
-  color: #141414;
-}
-.essentialPanel {
-  background: #203c31;
-}
-.collectionPanels p {
-  font-size: 10px;
-  margin-bottom: 18px;
-}
-.collectionPanels h2 {
-  font-size: clamp(30px, 4.5vw, 64px);
-}
-.collectionPanels span {
-  font-size: 13px;
-  margin-top: 13px;
-}
-.collectionPanels b {
-  font-weight: 400;
-  border-bottom: 1px solid currentColor;
-  margin-top: 30px;
 }
 .manifesto {
   padding: 80px 4% 100px;
@@ -842,13 +800,6 @@
   }
 }
 @media (max-width: 720px) {
-  .shop .collectionNav {
-    gap: 24px;
-    padding: 12px 5%;
-  }
-  .shop .collectionNav a {
-    font-size: 11px;
-  }
   .hero {
     min-height: 0;
     grid-template-columns: 1fr;
@@ -932,15 +883,6 @@
   }
   .backImage {
     display: none !important;
-  }
-  .collectionPanels {
-    grid-template-columns: 1fr;
-    margin: 0 5%;
-    gap: 15px;
-  }
-  .collectionPanels > a {
-    min-height: 240px;
-    padding: 25px;
   }
   .manifesto {
     padding: 60px 5%;

@@ -20,9 +20,6 @@ export default async function EditProduct({
       include: { variants: true, images: { orderBy: { position: 'asc' } } },
     })
   if (!p) notFound()
-  const collections = await prisma.collection.findMany({
-    orderBy: { position: 'asc' },
-  })
   return (
     <main className="admin-page">
       <section>
@@ -58,16 +55,6 @@ export default async function EditProduct({
                 <input name={key} required defaultValue={value} />
               </label>
             ))}
-            <label>
-              コレクション
-              <select name="collectionId" defaultValue={p.collectionId}>
-                {collections.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </label>
           </div>
           {[
             ['description', '商品説明（公開時必須）', p.description],

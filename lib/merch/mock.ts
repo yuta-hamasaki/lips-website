@@ -1,14 +1,9 @@
 import type { ShopProduct, ShopCollection } from './types'
 export const collections: ShopCollection[] = [
   {
-    slug: 'after-hours',
-    name: 'AFTER HOURS',
-    description: 'Japanese street culture meets the energy after dark.',
-  },
-  {
-    slug: 'essentials',
-    name: 'ESSENTIALS',
-    description: 'Quiet details. An everyday rhythm.',
+    slug: 'apparel',
+    name: 'LIPS APPAREL',
+    description: 'Vancouver culture, worn everyday.',
   },
 ]
 // Design previews only. Never seeded as real products or accepted at checkout.
@@ -18,16 +13,14 @@ export const mockProducts: ShopProduct[] = [
     'Orbit Tee — Japanese Edition',
     'T-shirts',
     4800,
-    'after-hours',
     'black',
     'A signal from the late hours. リップス graphics, built around the beat.',
   ],
   [
-    'after-hours-hoodie',
-    'After Hours Hoodie',
+    'lips-hoodie',
+    'LIPS Hoodie',
     'Hoodies',
     9800,
-    'after-hours',
     'black',
     'For the walk home and everything after. Original LIPS back graphic.',
   ],
@@ -36,7 +29,6 @@ export const mockProducts: ShopProduct[] = [
     'Washed Signal Tee',
     'T-shirts',
     5600,
-    'after-hours',
     'charcoal',
     'A worn-in mood with a future-facing signal.',
   ],
@@ -45,16 +37,14 @@ export const mockProducts: ShopProduct[] = [
     'Signature Tee',
     'T-shirts',
     4200,
-    'essentials',
     'ivory',
     'The everyday uniform. A simple signature with room to move.',
   ],
   [
-    'essential-sweatshirt',
-    'Essential Sweatshirt',
+    'lips-sweatshirt',
+    'LIPS Sweatshirt',
     'Sweatshirts',
     7800,
-    'essentials',
     'forest',
     'Understated, considered, ready for repeat.',
   ],
@@ -63,12 +53,11 @@ export const mockProducts: ShopProduct[] = [
     'Studio Polo',
     'Polos',
     6800,
-    'essentials',
     'ivory',
     'A cleaner line for the day after. Minimal LIPS detailing.',
   ],
 ].map(
-  ([slug, name, category, price, collection, color, description], index) => {
+  ([slug, name, category, price, color, description], index) => {
     const tones: Record<string, string> = {
       black: '#141414',
       charcoal: '#404040',
@@ -81,7 +70,7 @@ export const mockProducts: ShopProduct[] = [
       name: String(name),
       category: String(category),
       description: String(description),
-      collection: collections.find((c) => c.slug === collection)!,
+      collection: collections[0],
       material:
         'Sample concept. Final fabric and fit are supplied by the imported Printful product.',
       care: 'Follow the garment label. Product-specific care is confirmed before launch.',

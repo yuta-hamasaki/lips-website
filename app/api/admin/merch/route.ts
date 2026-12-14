@@ -51,6 +51,7 @@ export async function POST(request: NextRequest) {
           'returns',
           'size-guide',
           'collections',
+          'products',
         ].includes(slug)
       )
         throw new ShopError('Choose a valid, unique product slug.')
@@ -59,7 +60,6 @@ export async function POST(request: NextRequest) {
         material = text('material', 4000),
         care = text('care', 4000),
         category = text('category', 100),
-        collectionId = text('collectionId', 100),
         position = Number(text('position', 6))
       if (
         !name ||
@@ -68,10 +68,6 @@ export async function POST(request: NextRequest) {
         Math.abs(position) > 10000
       )
         throw new ShopError('Check the name, category and position.')
-      const collection = await prisma.collection.findUnique({
-        where: { id: collectionId },
-      })
-      if (!collection) throw new ShopError('Invalid collection.')
       const images = text('images', 30000)
         .split('\n')
         .map((line) => line.trim())
@@ -119,7 +115,6 @@ export async function POST(request: NextRequest) {
             category,
             material,
             care,
-            collectionId,
             position,
             published,
             discontinued,

@@ -1,0 +1,32 @@
+.visual {
+  position: relative;
+  aspect-ratio: 1;
+  isolation: isolate;
+}
+
+.fallback {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.ready .fallback {
+  opacity: 0;
+}
+
+.visual .lip {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  opacity: 1;
+  pointer-events: none;
+}
+
+.lip canvas {
+  position: relative;
+  z-index: 1;
+}
+
+.lip :global(.lip-halo) {
+  width: 78%;
+}

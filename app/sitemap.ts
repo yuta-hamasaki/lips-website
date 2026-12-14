@@ -8,6 +8,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   if (!base?.startsWith('https://')) return []
   const [events, artists] = await Promise.all([getEvents(), getArtists()])
   // The public ticketUrl contains the event slug; CMS ids are not event page paths.
-  const urls = ['/', '/privacy', '/terms', '/shop', '/shop/collections/after-hours', '/shop/collections/essentials', '/shop/shipping', '/shop/returns', '/shop/size-guide', ...events.map(event => event.ticketUrl).filter((path): path is string => Boolean(path)), ...artists.map(artist => `/artists/${encodeURIComponent(artist.id)}`)]
+  const urls = ['/', '/privacy', '/terms', '/shop', '/shop/products', '/shop/shipping', '/shop/returns', '/shop/size-guide', ...events.map(event => event.ticketUrl).filter((path): path is string => Boolean(path)), ...artists.map(artist => `/artists/${encodeURIComponent(artist.id)}`)]
   return urls.map(path => ({ url: `${base}${path}`, changeFrequency: 'weekly', priority: path === '/' ? 1 : 0.6 }))
 }

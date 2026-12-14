@@ -41,30 +41,27 @@
   gap: 20px;
   margin-left: auto;
 }
-.shopLink,
-.tickets {
+.header .navigation {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  margin: 0;
+}
+.navigation .navLink {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 10px;
   min-height: 44px;
-  padding: 0 20px;
-  border-radius: 30px;
+  padding: 0;
+  color: #e5dfe2;
   white-space: nowrap;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 1.5px;
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  transition: color 160ms ease-out;
 }
-.shopLink {
-  background: var(--pink);
-  border: 1px solid var(--pink);
-  color: #10040a;
-}
-.shopLink:hover {
-  background: #ff8fc7;
-}
-.tickets {
-  border: 1px solid var(--pink);
+.navigation .navLink:hover {
+  color: #ffacd3;
 }
 .header a:focus-visible,
 .header button:focus-visible {
@@ -81,18 +78,20 @@
     margin-right: auto;
   }
   .controls {
-    gap: 8px;
+    gap: 16px;
   }
-  .shopLink {
-    padding: 0 14px;
-    gap: 6px;
-  }
-  .tickets {
-    display: none;
+  .header .navigation {
+    gap: 20px;
   }
 }
 @media (max-width: 360px) {
-  .shopLink svg {
-    display: none;
+  .controls {
+    gap: 12px;
+  }
+  .header .navigation {
+    gap: 16px;
+  }
+  .navigation .navLink {
+    font-size: 12px;
   }
 }

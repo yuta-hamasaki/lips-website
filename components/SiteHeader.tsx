@@ -1,4 +1,3 @@
-import { ArrowRight } from 'lucide-react'
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 import s from './SiteHeader.module.css'
@@ -22,19 +21,20 @@ export default function SiteHeader({
         Lips<span>.</span>
       </Link>
       <div className={s.controls}>
-        <Link
-          className={s.shopLink}
-          href="/shop"
-          aria-current={!home ? 'page' : undefined}
-        >
-          SHOP <ArrowRight size={14} aria-hidden="true" />
-        </Link>
-        {home && (
-          <a className={s.tickets} href={ticketUrl || '#events'}>
-            {ticketUrl ? 'GET TICKETS' : 'VIEW EVENTS'}{' '}
-            <ArrowRight size={14} aria-hidden="true" />
-          </a>
-        )}
+        <nav className={s.navigation} aria-label="Main navigation">
+          <Link
+            className={s.navLink}
+            href="/shop"
+            aria-current={!home ? 'page' : undefined}
+          >
+            Shop
+          </Link>
+          {home && (
+            <a className={s.navLink} href={ticketUrl || '#events'}>
+              {ticketUrl ? 'Tickets' : 'Events'}
+            </a>
+          )}
+        </nav>
         {actions}
       </div>
     </header>
