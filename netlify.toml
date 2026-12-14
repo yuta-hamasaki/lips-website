@@ -1,3 +1,3 @@
-# Merge the public tax-mode exception with any existing Netlify omit-key list.
+# Merge non-secret configuration exceptions with any existing Netlify omit-key list.
 [[plugins]]
   package = "./netlify/plugins/merch-tax-scan"

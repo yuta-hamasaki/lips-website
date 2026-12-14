@@ -40,19 +40,21 @@ The worker requires a confirmed CAD Stripe processing fee before production. The
 
 **Explicit owner approval is required before enabling live payments, enabling manufacturing, placing a test/live production order or deploying.** Review a physical sample and all product representations first.
 
-## Netlify secret scanning and tax mode
+## Netlify secret scanning and non-secret settings
 
 `MERCH_TAX_MODE` is a non-secret setting whose allowed values are `automatic` and `none`. The quote response intentionally includes this mode so the storefront can explain whether tax is calculated at Stripe Checkout. If Netlify treats this variable as a secret, its value `automatic` also matches ordinary source text such as "automatically" and "automatic refund", as well as generated dependency files. These matches do not require rewriting the storefront or removing the tax-mode documentation.
 
-The repository's `netlify.toml` loads the local `netlify/plugins/merch-tax-scan` build plugin. Its `onPreBuild` hook appends only `MERCH_TAX_MODE` to the resolved `SECRETS_SCAN_OMIT_KEYS` list, preserving existing entries, including lists whose values are masked in the Netlify UI. It changes the Netlify build configuration consumed by the scanner; setting a variable only inside an npm command or a local `.env` file would not update that configuration. The plugin does not change tax behavior, payment or manufacturing gates, scanning enablement, or path exclusions, and it does not log the existing list or other environment values.
+`MICROCMS_EVENTS_ENDPOINT` is also non-secret: it identifies the microCMS list API and defaults to `events` in `lib/events/get-event.ts`. The separate `MICROCMS_API_KEY` authorizes access and remains secret. If the endpoint variable is marked secret, `events` matches ordinary identifiers, routes, documentation and dependency filenames. A deploy log with matches in `TICKETING.md`, the Prisma query in `app/admin/check-in/page.tsx`, and filenames such as `pointer-****.js` strongly suggests this false positive; check the scanner's reported environment-variable name to confirm it. These locations do not contain hardcoded credentials that need to be replaced with environment references.
 
-For a deploy log reporting `Secret env var "MERCH_TAX_MODE"'s value detected`:
+The repository's `netlify.toml` loads the local `netlify/plugins/merch-tax-scan` build plugin. Its `onPreBuild` hook appends only `MERCH_TAX_MODE` and `MICROCMS_EVENTS_ENDPOINT` to the resolved `SECRETS_SCAN_OMIT_KEYS` list, preserving existing entries, including lists whose values are masked in the Netlify UI. It changes the Netlify build configuration consumed by the scanner; setting a variable only inside an npm command or a local `.env` file would not update that configuration. The plugin does not change tax behavior, payment or manufacturing gates, scanning enablement, or path exclusions, and it does not log the existing list or other environment values.
+
+For a deploy log reporting `Secret env var "MERCH_TAX_MODE"'s value detected` or the equivalent for `MICROCMS_EVENTS_ENDPOINT`:
 
 1. Deploy a revision that includes `netlify.toml` and both files in `netlify/plugins/merch-tax-scan`. Netlify must build this repository root or discover this configuration through its configured base/package directory.
-2. Before `npm run build`, confirm the log contains `[merch-tax-scan] MERCH_TAX_MODE excluded; existing omit keys and scan settings preserved.` If this line is absent, check the deployed revision and configuration-file location before retrying.
-3. After the build, confirm the scanner no longer reports `MERCH_TAX_MODE`. The scanner's own omit-key log may remain masked. Review any other reported key separately.
+2. Before `npm run build`, confirm the log contains `[merch-tax-scan] MERCH_TAX_MODE and MICROCMS_EVENTS_ENDPOINT excluded; existing omit keys and scan settings preserved.` If this line is absent, check the deployed revision and configuration-file location before retrying.
+3. After the build, confirm the scanner no longer reports either key. The scanner's own omit-key log may remain masked. Review any other reported key separately.
 
-For manual configuration without the plugin, open **Project configuration > Environment variables** and append `MERCH_TAX_MODE` to the existing comma-separated `SECRETS_SCAN_OMIT_KEYS` value, preserving existing entries. Include the **Builds** scope and the deploy context that failed. Enter the variable name `MERCH_TAX_MODE`, not its value `automatic`. If the list is masked, the plugin avoids having to replace it with a new static list.
+For manual configuration without the plugin, open **Project configuration > Environment variables** and append `MERCH_TAX_MODE` and `MICROCMS_EVENTS_ENDPOINT` to the existing comma-separated `SECRETS_SCAN_OMIT_KEYS` value, preserving existing entries. Include the **Builds** scope and the deploy context that failed. Enter the variable names, not their values `automatic` and `events`. If the list is masked, the plugin avoids having to replace it with a new static list.
 
 Keep secret scanning enabled and keep credentials such as Stripe keys, database credentials and webhook secrets out of the omit list. Future non-secret configuration variables should not be marked **Contains secret values**. An already-secret variable does not need to be deleted or recreated for this fix. Do not add a fixed `SECRETS_SCAN_OMIT_KEYS` value to `[build.environment]`: it would replace the UI's existing list rather than append to it.
 

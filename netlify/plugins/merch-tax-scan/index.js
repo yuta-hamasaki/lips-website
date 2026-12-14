@@ -6,9 +6,12 @@ module.exports = {
 
     // This public enum is returned in quotes; its value "automatic" also occurs in ordinary prose.
     omittedKeys.add('MERCH_TAX_MODE')
+    // This API ID defaults to "events", which also occurs in source, docs and dependency filenames.
+    // The API key remains secret and must still be scanned.
+    omittedKeys.add('MICROCMS_EVENTS_ENDPOINT')
     environment.SECRETS_SCAN_OMIT_KEYS = [...omittedKeys].join(',')
 
     // Do not print the existing environment variable values, which Netlify may mask as secrets.
-    console.log('[merch-tax-scan] MERCH_TAX_MODE excluded; existing omit keys and scan settings preserved.')
+    console.log('[merch-tax-scan] MERCH_TAX_MODE and MICROCMS_EVENTS_ENDPOINT excluded; existing omit keys and scan settings preserved.')
   },
 }
