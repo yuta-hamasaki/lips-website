@@ -9,9 +9,13 @@ module.exports = {
     // This API ID defaults to "events", which also occurs in source, docs and dependency filenames.
     // The API key remains secret and must still be scanned.
     omittedKeys.add('MICROCMS_EVENTS_ENDPOINT')
+    // API locations and the notification recipient are configuration, not credentials.
+    omittedKeys.add('MICROCMS_SERVICE_DOMAIN')
+    omittedKeys.add('MICROCMS_ARTISTS_ENDPOINT')
+    omittedKeys.add('MERCH_ADMIN_EMAIL')
     environment.SECRETS_SCAN_OMIT_KEYS = [...omittedKeys].join(',')
 
     // Do not print the existing environment variable values, which Netlify may mask as secrets.
-    console.log('[merch-tax-scan] MERCH_TAX_MODE and MICROCMS_EVENTS_ENDPOINT excluded; existing omit keys and scan settings preserved.')
+    console.log('[merch-tax-scan] Non-secret configuration keys excluded; existing omit keys and scan settings preserved.')
   },
 }

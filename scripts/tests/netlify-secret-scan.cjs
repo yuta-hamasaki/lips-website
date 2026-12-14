@@ -17,10 +17,13 @@ function load(env = {}) {
 }
 
 test('Netlify omits only the known non-secret configuration keys by default', () => {
-  const { plugin } = load()
+  const { plugin, logs } = load()
   const environment = {
     MICROCMS_EVENTS_ENDPOINT: 'events',
     MERCH_TAX_MODE: 'automatic',
+    MICROCMS_SERVICE_DOMAIN: 'dummy-cms-service',
+    MICROCMS_ARTISTS_ENDPOINT: 'artists',
+    MERCH_ADMIN_EMAIL: 'admin@example.invalid',
     MICROCMS_API_KEY: 'dummy-cms-credential',
     STRIPE_SECRET_KEY: 'dummy-stripe-credential',
     STRIPE_WEBHOOK_SECRET: 'dummy-webhook-credential',
@@ -33,8 +36,11 @@ test('Netlify omits only the known non-secret configuration keys by default', ()
 
   assert.deepEqual(environment, {
     ...original,
-    SECRETS_SCAN_OMIT_KEYS: 'MERCH_TAX_MODE,MICROCMS_EVENTS_ENDPOINT',
+    SECRETS_SCAN_OMIT_KEYS: 'MERCH_TAX_MODE,MICROCMS_EVENTS_ENDPOINT,MICROCMS_SERVICE_DOMAIN,MICROCMS_ARTISTS_ENDPOINT,MERCH_ADMIN_EMAIL',
   })
+  for (const value of Object.values(original)) {
+    assert.ok(logs.every(line => !line.includes(value)))
+  }
 })
 
 test('Netlify preserves resolved omissions, scan settings and unrelated configuration across repeated hooks', () => {
@@ -43,7 +49,7 @@ test('Netlify preserves resolved omissions, scan settings and unrelated configur
     build: {
       command: 'npm run build',
       environment: {
-        SECRETS_SCAN_OMIT_KEYS: ' PUBLIC_SETTING, MERCH_TAX_MODE, PUBLIC_SETTING, , ',
+        SECRETS_SCAN_OMIT_KEYS: ' PUBLIC_SETTING, MERCH_TAX_MODE, PUBLIC_SETTING, MICROCMS_ARTISTS_ENDPOINT, , ',
         SECRETS_SCAN_ENABLED: 'true',
         SECRETS_SCAN_OMIT_PATHS: 'existing/path/**',
         SECRETS_SCAN_SMART_DETECTION_ENABLED: 'true',
@@ -55,7 +61,7 @@ test('Netlify preserves resolved omissions, scan settings and unrelated configur
   plugin.onPreBuild({ netlifyConfig })
   plugin.onPreBuild({ netlifyConfig })
 
-  original.build.environment.SECRETS_SCAN_OMIT_KEYS = 'PUBLIC_SETTING,MERCH_TAX_MODE,MICROCMS_EVENTS_ENDPOINT'
+  original.build.environment.SECRETS_SCAN_OMIT_KEYS = 'PUBLIC_SETTING,MERCH_TAX_MODE,MICROCMS_ARTISTS_ENDPOINT,MICROCMS_EVENTS_ENDPOINT,MICROCMS_SERVICE_DOMAIN,MERCH_ADMIN_EMAIL'
   assert.deepEqual(netlifyConfig, original)
   assert.equal(logs.length, 2)
   assert.ok(logs.every(line => !line.includes('PUBLIC_SETTING') && !line.includes('PROCESS_ONLY_SETTING')))
@@ -67,7 +73,7 @@ test('Netlify merges process-level omissions when resolved configuration has no 
 
   plugin.onPreBuild({ netlifyConfig: { build: { environment } } })
 
-  assert.equal(environment.SECRETS_SCAN_OMIT_KEYS, 'MASKED_EXISTING_SETTING,MICROCMS_EVENTS_ENDPOINT,MERCH_TAX_MODE')
+  assert.equal(environment.SECRETS_SCAN_OMIT_KEYS, 'MASKED_EXISTING_SETTING,MICROCMS_EVENTS_ENDPOINT,MERCH_TAX_MODE,MICROCMS_SERVICE_DOMAIN,MICROCMS_ARTISTS_ENDPOINT,MERCH_ADMIN_EMAIL')
   assert.ok(logs.every(line => !line.includes('MASKED_EXISTING_SETTING')))
 })
 
@@ -77,5 +83,5 @@ test('Netlify respects an explicitly empty resolved omit list over a process-lev
 
   plugin.onPreBuild({ netlifyConfig: { build: { environment } } })
 
-  assert.equal(environment.SECRETS_SCAN_OMIT_KEYS, 'MERCH_TAX_MODE,MICROCMS_EVENTS_ENDPOINT')
+  assert.equal(environment.SECRETS_SCAN_OMIT_KEYS, 'MERCH_TAX_MODE,MICROCMS_EVENTS_ENDPOINT,MICROCMS_SERVICE_DOMAIN,MICROCMS_ARTISTS_ENDPOINT,MERCH_ADMIN_EMAIL')
 })
