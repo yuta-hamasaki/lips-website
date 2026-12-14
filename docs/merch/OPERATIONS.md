@@ -40,6 +40,21 @@ The worker requires a confirmed CAD Stripe processing fee before production. The
 
 **Explicit owner approval is required before enabling live payments, enabling manufacturing, placing a test/live production order or deploying.** Review a physical sample and all product representations first.
 
+## Netlify secret scanning and tax mode
+
+`MERCH_TAX_MODE` is a non-secret setting whose allowed values are `automatic` and `none`. The quote response intentionally includes this mode so the storefront can explain whether tax is calculated at Stripe Checkout. If Netlify treats this variable as a secret, its value `automatic` also matches ordinary source text such as "automatically" and "automatic refund", as well as generated dependency files. These matches do not require rewriting the storefront or removing the tax-mode documentation.
+
+For a deploy log reporting `Secret env var "MERCH_TAX_MODE"'s value detected`:
+
+1. In the Netlify project, open **Project configuration > Environment variables** and edit `SECRETS_SCAN_OMIT_KEYS`.
+2. Append `MERCH_TAX_MODE` to the existing comma-separated value, preserving the existing entries. The reported deploy already has an omit-key override, so do not replace its entire list. If there is no existing variable, create it with the value `MERCH_TAX_MODE`. Include the **Builds** scope and the deploy context that failed. The omit-key list itself does not contain secret values.
+3. Keep secret scanning enabled and keep credentials such as Stripe keys, database credentials and webhook secrets out of the omit list. Future non-secret configuration variables should not be marked **Contains secret values**. An already-secret variable does not need to be deleted or recreated for this fix.
+4. Save and trigger a new deploy. Check that the scanning override in the new deploy log includes `MERCH_TAX_MODE` and that the scanner no longer reports this key. Review any other reported key separately.
+
+Apply this setting in Netlify rather than only in a local `.env` file. A repository `netlify.toml` value would override the UI's existing omit-key list, so this procedure preserves the list already configured for the project. There is no need to exclude all generated files, disable scanning, or change `MERCH_TAX_MODE` to a different tax behavior to resolve this false positive.
+
+Reference: [Netlify secret scanning configuration](https://docs.netlify.com/build/environment-variables/secrets-controller/#configure-secret-scanning).
+
 ## Webhooks and scheduled worker
 
 Keep the existing Stripe destination /api/stripe/webhook and signing secret. Subscribe to checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.async_payment_failed, checkout.session.expired, charge.refunded, refund.created, refund.updated and refund.failed. Preserve all existing ticket subscriptions. A raw body and valid stripe-signature are required.
