@@ -44,10 +44,10 @@ function Lip({ onReady }: { onReady?: () => void }) {
   )
 }
 
-export default function HeroLip({ onReady }: { onReady?: () => void }) {
+export default function HeroLip({ onReady, className }: { onReady?: () => void; className?: string }) {
   return (
-    <div className="hero-lip" aria-label="Floating chrome-pink lips">
-      <Canvas dpr={[1, 1.75]} camera={{ position: [0, 0, 5.7], fov: 42 }} gl={{ alpha: true, antialias: true }}>
+    <div className={className ? `hero-lip ${className}` : 'hero-lip'} aria-label="Floating chrome-pink lips">
+      <Canvas dpr={[1, 1.75]} camera={{ position: [0, 0, 7.2], fov: 42 }} gl={{ alpha: true, antialias: true }}>
         <Lip onReady={onReady} />
       </Canvas>
       <div className="lip-halo" />

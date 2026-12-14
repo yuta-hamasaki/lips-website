@@ -1,5 +1,7 @@
+import { Suspense } from 'react'
 import EventsSection from '@/components/EventsSection'
 import HeroSection from '@/components/HeroSection'
+import HomeApparelSection from '@/components/HomeApparelSection'
 import LineupSection from '@/components/LineupSection'
 import SiteFooter from '@/components/SiteFooter'
 import TicketsSection from '@/components/TicketsSection'
@@ -20,6 +22,7 @@ export default async function Home() {
   return <main>
     <HeroSection event={heroEvent}/>
     <EventsSection events={events} now={now}/>
+    <Suspense fallback={null}><HomeApparelSection/></Suspense>
     <LineupSection artists={artists}/>
     <TicketsSection event={heroEvent}/>
     <SiteFooter/>

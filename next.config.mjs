@@ -9,7 +9,7 @@ const nextConfig = {
         { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
         { key: 'X-Frame-Options', value: 'DENY' },
       ] },
-      ...['/admin/:path*', '/ticket/:path*', '/payment/:path*', '/api/tickets/:path*'].map(source => ({ source, headers: [
+      ...['/admin/:path*', '/ticket/:path*', '/payment/:path*', '/api/tickets/:path*', '/shop/checkout', '/shop/success', '/shop/track', '/cart', '/api/shop/:path*', '/api/printful/:path*', '/api/merch/:path*'].map(source => ({ source, headers: [
         { key: 'X-Robots-Tag', value: 'noindex, nofollow, noarchive' },
         // HTML form POSTs need their Origin for admin CSRF validation.
         // same-origin preserves it while withholding referrers from other sites.

@@ -52,6 +52,7 @@ for (const fallback of [false, true]) {
     let emails = 0
     const { default: SuccessPage } = load('app/payment/success/page.tsx', {
       '@/components/TicketActions': { default: () => React.createElement('p', null, 'Waiting') },
+      '@/components/TicketSaveReminder': { default: () => null },
       '@/components/TicketCard': { default: ({ ticket }) => React.createElement('article', null,
         React.createElement('img', { src: `data:image/png;base64,${ticket.qrToken}`, alt: ticket.id })) },
       '@/lib/tickets/get-ticket': { getTicketByAccessToken: async token => tickets.find(ticket => ticket.accessToken === token) },

@@ -22,7 +22,7 @@ export async function POST(request: Request) {
       customer_creation: 'always',
       allow_promotion_codes: true, 
       custom_fields: [{ key: 'ticket_holder_name', label: { type: 'custom', custom: 'Ticket holder name' }, type: 'text', optional: false }],
-      metadata: { eventId: event.id, microCmsEventId: cmsEvent.id, eventSlug: cmsEvent.slug },
+      metadata: { orderType: 'event_ticket', eventId: event.id, microCmsEventId: cmsEvent.id, eventSlug: cmsEvent.slug },
       success_url: `${baseUrl}/payment/success?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${baseUrl}/events/${encodeURIComponent(cmsEvent.slug)}?checkout=cancelled`,
     })

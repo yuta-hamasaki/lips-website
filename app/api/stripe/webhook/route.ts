@@ -6,6 +6,7 @@ import { sendTicketEmailOnce } from '@/lib/tickets/send-ticket-email'
 import { revokeFullyRefundedPayment } from '@/lib/tickets/refund-ticket'
 
 export const runtime = 'nodejs'
+export const maxDuration = 300
 
 export async function POST(request: Request) {
   const signature = request.headers.get('stripe-signature')
@@ -14,9 +15,18 @@ export async function POST(request: Request) {
   let event: Stripe.Event
   try { event = getStripe().webhooks.constructEvent(await request.text(), signature, secret) }
   catch { console.warn('Invalid Stripe webhook signature'); return NextResponse.json({ error: 'Invalid webhook.' }, { status: 400 }) }
-  if (event.type !== 'checkout.session.completed' && event.type !== 'charge.refunded') return NextResponse.json({ received: true })
-
   try {
+    // Lazy import preserves ticket-only installations before the apparel migration.
+    const candidate = event.data.object as { metadata?: { orderType?: string } }
+    if (candidate.metadata?.orderType === 'apparel' || (['charge.refunded', 'refund.created', 'refund.updated', 'refund.failed'].includes(event.type) && process.env.MERCH_CATALOG_ENABLED === 'true')) {
+      const { processApparelEvent } = await import('@/lib/merch/stripe-events')
+      if (await processApparelEvent(event)) {
+        const { scheduleMerchJobs } = await import('@/lib/merch/dispatch')
+        scheduleMerchJobs()
+        return NextResponse.json({ received: true })
+      }
+    }
+    if (event.type !== 'checkout.session.completed' && event.type !== 'charge.refunded') return NextResponse.json({ received: true })
     if (event.type === 'charge.refunded') {
       await revokeFullyRefundedPayment(event.data.object, event.id)
       return NextResponse.json({ received: true })

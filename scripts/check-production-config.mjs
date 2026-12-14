@@ -16,5 +16,17 @@ if (!process.env.STRIPE_SECRET_KEY?.startsWith('sk_live_')) issues.push('STRIPE_
 if (!process.env.STRIPE_WEBHOOK_SECRET?.startsWith('whsec_')) issues.push('STRIPE_WEBHOOK_SECRET: invalid format')
 if (!process.env.RESEND_API_KEY?.startsWith('re_')) issues.push('RESEND_API_KEY: invalid format')
 if (/@(?:resend\.dev|example\.com)>?$/.test(process.env.RESEND_FROM_EMAIL || '')) issues.push('RESEND_FROM_EMAIL: use a verified sender domain')
+if (process.env.MERCH_CATALOG_ENABLED === 'true') {
+  for (const key of ['PRINTFUL_API_TOKEN', 'PRINTFUL_STORE_ID', 'MERCH_TRACKING_SECRET', 'PRINTFUL_WEBHOOK_SECRET', 'MERCH_JOB_SECRET', 'MERCH_ADMIN_EMAIL']) requireValue(key)
+  for (const key of ['MERCH_TRACKING_SECRET', 'PRINTFUL_WEBHOOK_SECRET', 'MERCH_JOB_SECRET']) if ((process.env[key]?.length || 0) < 32) issues.push(key + ': use at least 32 random characters')
+  if (!/^\d+$/.test(process.env.PRINTFUL_STORE_ID || '')) issues.push('PRINTFUL_STORE_ID: expected numeric store ID')
+  if (process.env.MERCH_DEMO_MODE === 'true') issues.push('MERCH_DEMO_MODE: disable previews for a production catalog')
+  if (process.env.MERCH_CHECKOUT_ENABLED === 'true') {
+    for (const key of ['MERCH_SHIPPING_POLICY', 'MERCH_RETURNS_POLICY']) requireValue(key)
+    if (process.env.MERCH_POLICIES_CONFIRMED !== 'true') issues.push('MERCH_POLICIES_CONFIRMED: owner approval required')
+    if (!['none', 'automatic'].includes(process.env.MERCH_TAX_MODE)) issues.push('MERCH_TAX_MODE: choose none or automatic after seller review')
+    if (process.env.MERCH_LIVE_PAYMENTS !== 'true') issues.push('MERCH_LIVE_PAYMENTS: must be explicitly enabled before accepting live apparel payments')
+  }
+}
 if (issues.length) { console.error('Production configuration needs attention (values are not shown):\n' + issues.map(issue => `- ${issue}`).join('\n')); process.exitCode = 1 }
 else console.info('Production configuration format checks passed. Provider verification, DB migrations and end-to-end tests are still required.')

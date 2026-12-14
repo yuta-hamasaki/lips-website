@@ -31,5 +31,5 @@ export default function AdminSessionBar() {
     return () => window.removeEventListener('pageshow', onPageShow)
   }, [])
   if (pathname === '/admin/login') return null
-  return <div className="admin-session-bar"><Link className="admin-operations-link" href="/admin/operations">メール送信状況</Link><form action="/api/admin/logout" method="post" onSubmit={logout}><button type="submit" disabled={pending}>{pending ? 'ログアウト中…' : 'ログアウト'}</button>{error && <p role="alert">{error}</p>}</form></div>
+  return <div className="admin-session-bar"><Link href="/admin/products">アパレル商品</Link><Link href="/admin/merch-orders">アパレル注文</Link><Link className="admin-operations-link" href="/admin/operations">メール送信状況</Link><form action="/api/admin/logout" method="post" onSubmit={logout}><button type="submit" disabled={pending}>{pending ? 'ログアウト中…' : 'ログアウト'}</button>{error && <p role="alert">{error}</p>}</form></div>
 }
