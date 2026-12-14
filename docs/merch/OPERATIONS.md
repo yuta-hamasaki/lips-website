@@ -44,16 +44,19 @@ The worker requires a confirmed CAD Stripe processing fee before production. The
 
 `MERCH_TAX_MODE` is a non-secret setting whose allowed values are `automatic` and `none`. The quote response intentionally includes this mode so the storefront can explain whether tax is calculated at Stripe Checkout. If Netlify treats this variable as a secret, its value `automatic` also matches ordinary source text such as "automatically" and "automatic refund", as well as generated dependency files. These matches do not require rewriting the storefront or removing the tax-mode documentation.
 
+The repository's `netlify.toml` loads the local `netlify/plugins/merch-tax-scan` build plugin. Its `onPreBuild` hook appends only `MERCH_TAX_MODE` to the resolved `SECRETS_SCAN_OMIT_KEYS` list, preserving existing entries, including lists whose values are masked in the Netlify UI. It changes the Netlify build configuration consumed by the scanner; setting a variable only inside an npm command or a local `.env` file would not update that configuration. The plugin does not change tax behavior, payment or manufacturing gates, scanning enablement, or path exclusions, and it does not log the existing list or other environment values.
+
 For a deploy log reporting `Secret env var "MERCH_TAX_MODE"'s value detected`:
 
-1. In the Netlify project, open **Project configuration > Environment variables** and edit `SECRETS_SCAN_OMIT_KEYS`.
-2. Append `MERCH_TAX_MODE` to the existing comma-separated value, preserving the existing entries. The reported deploy already has an omit-key override, so do not replace its entire list. If there is no existing variable, create it with the value `MERCH_TAX_MODE`. Include the **Builds** scope and the deploy context that failed. The omit-key list itself does not contain secret values.
-3. Keep secret scanning enabled and keep credentials such as Stripe keys, database credentials and webhook secrets out of the omit list. Future non-secret configuration variables should not be marked **Contains secret values**. An already-secret variable does not need to be deleted or recreated for this fix.
-4. Save and trigger a new deploy. Check that the scanning override in the new deploy log includes `MERCH_TAX_MODE` and that the scanner no longer reports this key. Review any other reported key separately.
+1. Deploy a revision that includes `netlify.toml` and both files in `netlify/plugins/merch-tax-scan`. Netlify must build this repository root or discover this configuration through its configured base/package directory.
+2. Before `npm run build`, confirm the log contains `[merch-tax-scan] MERCH_TAX_MODE excluded; existing omit keys and scan settings preserved.` If this line is absent, check the deployed revision and configuration-file location before retrying.
+3. After the build, confirm the scanner no longer reports `MERCH_TAX_MODE`. The scanner's own omit-key log may remain masked. Review any other reported key separately.
 
-Apply this setting in Netlify rather than only in a local `.env` file. A repository `netlify.toml` value would override the UI's existing omit-key list, so this procedure preserves the list already configured for the project. There is no need to exclude all generated files, disable scanning, or change `MERCH_TAX_MODE` to a different tax behavior to resolve this false positive.
+For manual configuration without the plugin, open **Project configuration > Environment variables** and append `MERCH_TAX_MODE` to the existing comma-separated `SECRETS_SCAN_OMIT_KEYS` value, preserving existing entries. Include the **Builds** scope and the deploy context that failed. Enter the variable name `MERCH_TAX_MODE`, not its value `automatic`. If the list is masked, the plugin avoids having to replace it with a new static list.
 
-Reference: [Netlify secret scanning configuration](https://docs.netlify.com/build/environment-variables/secrets-controller/#configure-secret-scanning).
+Keep secret scanning enabled and keep credentials such as Stripe keys, database credentials and webhook secrets out of the omit list. Future non-secret configuration variables should not be marked **Contains secret values**. An already-secret variable does not need to be deleted or recreated for this fix. Do not add a fixed `SECRETS_SCAN_OMIT_KEYS` value to `[build.environment]`: it would replace the UI's existing list rather than append to it.
+
+References: [Netlify secret scanning configuration](https://docs.netlify.com/build/environment-variables/secrets-controller/#configure-secret-scanning), [local build plugins and configuration changes](https://docs.netlify.com/extend/develop-and-share/develop-build-plugins/).
 
 ## Webhooks and scheduled worker
 
