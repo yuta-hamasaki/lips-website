@@ -35,6 +35,9 @@ export default async function ProductsPage({
         <p>
           Printfulから読み取り専用でインポートします。新商品と新バリエーションは非公開・販売停止で登録されます。価格・素材・画像を確認してから公開してください。
         </p>
+        <p>
+          再同期しても、LIPSで保存した商品情報・画像・販売価格・公開設定・「販売」のチェックは保持されます。Printfulの在庫・原価などは更新され、提供されなくなった商品やバリエーションは購入できなくなります。
+        </p>
         {q.error && <p role="alert">{q.error}</p>}
         {q.saved && <p role="status">保存しました。</p>}
         <form method="post" action="/api/admin/merch">

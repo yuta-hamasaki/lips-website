@@ -26,6 +26,8 @@ For the opt-in database test, use an empty disposable database named exactly lip
 5. Fill the new variables in .env.example in the deployment secret store. Use three independent random secrets of at least 32 characters for tracking, Printful callbacks and the worker. Keep MERCH_CATALOG_ENABLED=false until the migration exists.
 6. Enable the catalog, import through /admin/products and review every variation. Imported products are unpublished; variants are inactive. Set independently chosen CAD retail prices, collection, category, description, material/fit, care, preview/model images, ordering and publication.
 
+Both bulk import and individual resync retain saved LIPS product information, images, retail prices, publication settings and variant sale selections. Printful mappings, size/color details, reference costs and availability are refreshed. Missing products or variants become unavailable without clearing their sale selections; when the same Printful IDs return, availability is restored according to Printful and the product's sales-stop setting. New variants remain inactive until reviewed and enabled.
+
 ## Checkout release gates
 
 Configure MERCH_SHIPPING_COUNTRIES (default CA), a verified email sender, MERCH_ADMIN_EMAIL, and MERCH_TAX_MODE. The seller must confirm Stripe Tax registrations before choosing automatic. Choose none only when the seller intentionally approves no sales tax collection. Review and set MERCH_SHIPPING_POLICY and MERCH_RETURNS_POLICY, then MERCH_POLICIES_CONFIRMED=true.

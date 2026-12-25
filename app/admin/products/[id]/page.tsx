@@ -35,6 +35,9 @@ export default async function EditProduct({
           </p>
         )}
         {q.saved && <p role="status">保存しました。</p>}
+        <p>
+          再同期しても、LIPSで保存した商品情報・画像・販売価格・公開設定・「販売」のチェックは保持されます。在庫・原価などのPrintful情報は更新され、提供されなくなったバリエーションは購入できなくなります。
+        </p>
         <form method="post" action="/api/admin/merch">
           <input type="hidden" name="action" value="sync" />
           <input type="hidden" name="id" value={p.id} />

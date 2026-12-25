@@ -151,6 +151,8 @@ export async function syncPrintfulProduct(id: number) {
         update: data,
       })
     }
+    // Availability belongs to Printful; active records the administrator's sale
+    // selection and must survive disappearance and later reappearance.
     await tx.productVariant.updateMany({
       where: {
         productId: product.id,
@@ -158,7 +160,7 @@ export async function syncPrintfulProduct(id: number) {
           ? { printfulSyncVariantId: { notIn: [...seen].map((id) => BigInt(id)) } }
           : {}),
       },
-      data: { active: false, available: false, syncedAt: new Date() },
+      data: { available: false, syncedAt: new Date() },
     })
     if (!existing) {
       const images = [
@@ -227,7 +229,7 @@ export async function importPrintfulProducts() {
   }
   await prisma.productVariant.updateMany({
     where: { product: { printfulProductId: { notIn: remote } } },
-    data: { available: false, active: false },
+    data: { available: false },
   })
   if (failures.length)
     throw new ShopError(

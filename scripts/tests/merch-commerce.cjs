@@ -489,22 +489,204 @@ test('product import persists large Sync Variant IDs and reports provider failur
     /pending migrations/.test(error.message) && !/private database/.test(error.message),
   )
 })
-test('unavailable or unmapped variations cannot obtain a quote', async () => {
-  const db = {
-    productVariant: { findMany: async () => [{ ...variant, active: false }] },
+function catalogSyncHarness() {
+  const product = {
+    id: 'p1', printfulProductId: 505593035,
+    slug: 'lips-custom-tee', name: 'LIPS custom tee',
+    description: 'LIPS description', material: 'LIPS material', care: 'LIPS care',
+    category: 'LIPS category', collectionId: 'collection', position: 7,
+    published: true, featured: true, discontinued: false,
   }
-  await assert.rejects(
-    checkoutModule(db, {}).createQuote({
-      items: [{ variantId: 'v1', quantity: 1 }],
-      recipient,
-    }),
-    /unavailable/,
-  )
+  const images = [
+    { productId: product.id, url: 'https://example.invalid/lips.jpg', alt: 'LIPS photo', color: 'Black', position: 0 },
+  ]
+  const variants = new Map([true, false].map((active, index) => {
+    const syncId = 5701868184n + BigInt(index)
+    return [syncId, {
+      id: 'v' + index, productId: product.id, printfulSyncVariantId: syncId,
+      printfulVariantId: 1, size: 'Old size', color: 'Old color', colorCode: '#000000',
+      price: 7200 + index, cost: 1000, currency: 'CAD', active, available: true,
+      imageUrl: 'https://example.invalid/lips-variant.jpg',
+    }]
+  }))
+  const remoteVariant = (id) => ({
+    id: Number(id), variant_id: 12761, synced: true, is_ignored: false,
+    currency: 'CAD', retail_price: '50.00',
+    files: [{ type: 'preview', preview_url: 'https://example.invalid/printful.jpg' }],
+  })
+  const remote = {
+    listed: true, inStock: true, ignored: false, discontinued: false,
+    variants: [...variants.keys()].map(remoteVariant),
+  }
+  const tx = {
+    product: {
+      findUnique: async () => product,
+      update: async ({ data }) => Object.assign(product, data),
+    },
+    productVariant: {
+      upsert: async ({ where, create, update }) => {
+        const existing = variants.get(where.printfulSyncVariantId)
+        if (existing) return Object.assign(existing, update)
+        const added = { id: 'v' + variants.size, ...create }
+        variants.set(where.printfulSyncVariantId, added)
+        return added
+      },
+      updateMany: async ({ where, data }) => {
+        for (const variant of variants.values()) {
+          if (where.productId && where.productId !== variant.productId) continue
+          if (where.printfulSyncVariantId?.notIn.includes(variant.printfulSyncVariantId)) continue
+          if (where.product?.printfulProductId.notIn.includes(product.printfulProductId)) continue
+          Object.assign(variant, data)
+        }
+      },
+    },
+    productImage: {
+      createMany: async ({ data }) => images.push(...data),
+      deleteMany: async () => { images.length = 0 },
+    },
+  }
+  const db = {
+    ...tx,
+    collection: {
+      upsert: async () => {},
+      findUniqueOrThrow: async () => ({ id: 'collection' }),
+    },
+    $transaction: async (fn) => fn(tx),
+  }
+  const sync = load('lib/merch/sync.ts', {
+    '@/lib/prisma': { prisma: db }, './rules': rules, './mock': { collections: [] },
+    './printful': {
+      printfulId,
+      printful: async (path) => {
+        if (path.startsWith('/store/products?'))
+          return remote.listed ? [{ id: product.printfulProductId }] : []
+        if (path === '/store/products/' + product.printfulProductId)
+          return {
+            sync_product: { id: product.printfulProductId, name: 'Printful name', thumbnail_url: 'https://example.invalid/thumbnail.jpg', is_ignored: remote.ignored },
+            sync_variants: structuredClone(remote.variants),
+          }
+        if (path === '/products/variant/12761')
+          return {
+            variant: { id: 12761, size: 'M', color: 'Black', color_code: '#141414', in_stock: remote.inStock, price: '24.00' },
+            product: { id: 71, description: 'Printful description', currency: 'CAD', is_discontinued: remote.discontinued },
+          }
+        throw Error('Unexpected Printful request ' + path)
+      },
+    },
+  })
+  return { product, images, variants, remote, remoteVariant, sync }
+}
+
+test('repeated single and bulk sync preserve LIPS settings while refreshing provider data and adding inactive variants', async () => {
+  const h = catalogSyncHarness()
+  const savedProduct = structuredClone(h.product)
+  const savedImages = structuredClone(h.images)
+  const savedVariants = [...h.variants.values()].map((v) => ({
+    price: v.price, active: v.active, currency: v.currency, imageUrl: v.imageUrl,
+  }))
+  h.remote.variants.push(h.remoteVariant(5701868186n))
+  assert.equal(await h.sync.syncPrintfulProduct(h.product.printfulProductId), h.product.id)
+  assert.equal(await h.sync.importPrintfulProducts(), 1)
+  for (const [key, value] of Object.entries(savedProduct)) assert.equal(h.product[key], value, key)
+  assert.deepEqual(h.images, savedImages)
+  assert.ok(h.product.syncedAt instanceof Date)
+  assert.equal(h.variants.size, 3)
+  for (const [index, v] of [...h.variants.values()].entries()) {
+    assert.equal(v.printfulVariantId, 12761)
+    assert.equal(v.size, 'M')
+    assert.equal(v.color, 'Black')
+    assert.equal(v.colorCode, '#141414')
+    assert.equal(v.cost, 2400)
+    assert.equal(v.available, true)
+    assert.ok(v.syncedAt instanceof Date)
+    if (index < 2) {
+      for (const [key, value] of Object.entries(savedVariants[index])) assert.equal(v[key], value, key)
+    } else {
+      assert.equal(v.active, false)
+      assert.equal(v.price, 5000)
+      assert.equal(v.imageUrl, 'https://example.invalid/printful.jpg')
+    }
+  }
+})
+
+test('missing and returning Printful variants retain manual sale selections and prices', async () => {
+  const h = catalogSyncHarness()
+  const saved = structuredClone([...h.variants.values()])
+  h.remote.variants = []
+  await h.sync.syncPrintfulProduct(h.product.printfulProductId)
+  for (const v of saved) {
+    const current = h.variants.get(v.printfulSyncVariantId)
+    assert.equal(current.available, false)
+    assert.equal(current.active, v.active)
+    assert.equal(current.price, v.price)
+  }
+  h.remote.variants = saved.map((v) => h.remoteVariant(v.printfulSyncVariantId))
+  await h.sync.syncPrintfulProduct(h.product.printfulProductId)
+  for (const v of saved) {
+    const current = h.variants.get(v.printfulSyncVariantId)
+    assert.equal(current.available, true)
+    assert.equal(current.active, v.active)
+    assert.equal(current.price, v.price)
+  }
+})
+
+test('bulk import preserves sale selections for absent products and recovers them when returned', async () => {
+  const h = catalogSyncHarness()
+  const savedProduct = structuredClone(h.product)
+  const savedImages = structuredClone(h.images)
+  h.remote.listed = false
+  assert.equal(await h.sync.importPrintfulProducts(), 0)
+  for (const [index, v] of [...h.variants.values()].entries()) {
+    assert.equal(v.available, false)
+    assert.equal(v.active, index === 0)
+    assert.equal(v.price, 7200 + index)
+  }
+  h.remote.listed = true
+  assert.equal(await h.sync.importPrintfulProducts(), 1)
+  for (const [index, v] of [...h.variants.values()].entries()) {
+    assert.equal(v.available, true)
+    assert.equal(v.active, index === 0)
+    assert.equal(v.price, 7200 + index)
+  }
+  for (const [key, value] of Object.entries(savedProduct)) assert.equal(h.product[key], value, key)
+  assert.deepEqual(h.images, savedImages)
+})
+
+test('provider unavailability and a LIPS sales stop retain manual selections while preventing availability', async () => {
+  const h = catalogSyncHarness()
+  for (const [target, key] of [
+    [h.remote, 'inStock'], [h.remote, 'ignored'],
+    [h.remote, 'discontinued'], [h.product, 'discontinued'],
+  ]) {
+    const original = target[key]
+    target[key] = !original
+    await h.sync.syncPrintfulProduct(h.product.printfulProductId)
+    for (const [index, v] of [...h.variants.values()].entries()) {
+      assert.equal(v.available, false, key)
+      assert.equal(v.active, index === 0, key)
+    }
+    target[key] = original
+  }
+})
+
+test('unavailable or unmapped variations cannot obtain a quote', async () => {
+  for (const unavailable of [{ active: false }, { active: true, available: false }]) {
+    const db = {
+      productVariant: { findMany: async () => [{ ...variant, ...unavailable }] },
+    }
+    await assert.rejects(
+      checkoutModule(db, {}).createQuote({
+        items: [{ variantId: 'v1', quantity: 1 }],
+        recipient,
+      }),
+      /unavailable/,
+    )
+  }
   const mismatched = async (path) =>
     path.startsWith('/store/variants/')
       ? { id: 11, variant_id: 999, synced: true }
       : pf(path)
-  db.productVariant.findMany = async () => [variant]
+  const db = { productVariant: { findMany: async () => [variant] } }
   await assert.rejects(
     checkoutModule(db, {}, mismatched).createQuote({
       items: [{ variantId: 'v1', quantity: 1 }],
