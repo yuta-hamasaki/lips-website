@@ -106,3 +106,16 @@ The owner initially chose code/tests only, then explicitly requested applying th
 - Regenerated Prisma Client and verified read-only access through the new fields and `returnCase` relation. No production order, refund, email, manufacturing operation or deployment was triggered.
 
 The backup and verification branches remain available for review and recovery. Running an old development process may require restarting it to load the regenerated client.
+
+## December 25, 2026 — Automatic-tax Checkout creation
+
+The reported failure after “Continue to Stripe” was reproduced against the Stripe test API: sending `automatic_tax.enabled=true` together with `payment_intent_data.shipping` returns HTTP 400 (`StripeInvalidRequestError`). The public API handler masks that exception with the generic shop-unavailable message. The shipping/returns policy text is a static notice, not the error.
+
+Automatic-tax Checkout now omits the incompatible PaymentIntent shipping parameter. The Customer retains the quote's saved shipping address for Stripe Tax, and fulfillment continues to use the saved order recipient. PaymentIntent metadata and the existing nonautomatic-tax shipping behavior are retained. See [Stripe's address selection rules](https://docs.stripe.com/tax/checkout/page).
+
+- A new regression reproduces the rejected parameter combination and covers both automatic and nonautomatic tax modes, saved delivery details, metadata and shipping charges.
+- All 127 enabled automated tests, TypeScript and ESLint passed; four opt-in database/Stripe integration tests were skipped.
+- The optimized Next.js build passed with the demo catalog enabled and checkout disabled.
+- A separate Stripe test API check accepted the corrected parameter combination and created an unpaid, automatic-tax Checkout Session. The session was immediately expired and the diagnostic customers were deleted.
+
+No payment was completed. Production settings, the application database, Printful orders and customer email were not changed. This code correction still requires deployment to reach the production site.

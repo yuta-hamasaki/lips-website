@@ -163,7 +163,7 @@ const costSnapshot = (c) => {
     productionTotal: rules.cents(c.total),
   }
 }
-function checkoutModule(db, stripe, printful = pf) {
+function checkoutModule(db, stripe, printful = pf, taxMode = 'none') {
   return load('lib/merch/checkout.ts', {
     '@/lib/prisma': { prisma: db },
     '@/lib/stripe': { getStripe: () => stripe },
@@ -172,7 +172,7 @@ function checkoutModule(db, stripe, printful = pf) {
       shopConfig: () => ({
         countries: ['CA'],
         currency: 'CAD',
-        taxMode: 'none',
+        taxMode,
       }),
     },
     './rules': rules,
@@ -743,6 +743,60 @@ test('concurrent checkout uses one provider idempotency key; DB persistence fail
   assert.equal(results[0].url, results[1].url)
   assert.equal(providerCreates, 1)
   assert.equal(o.stripeSessionId, 'cs_1')
+})
+test('checkout supports automatic tax using the saved customer delivery address and retains shipping in none mode', async () => {
+  for (const taxMode of ['automatic', 'none']) {
+    const o = order()
+    const originalRecipient = structuredClone(o.recipient)
+    const delivery = {
+      name: recipient.name,
+      address: {
+        line1: recipient.address1,
+        line2: recipient.address2 || undefined,
+        city: recipient.city,
+        state: recipient.state_code,
+        postal_code: recipient.zip,
+        country: recipient.country_code,
+      },
+      phone: recipient.phone || undefined,
+    }
+    const db = {
+      merchOrder: {
+        findUnique: async () => o,
+        update: async ({ data }) => Object.assign(o, data),
+      },
+      productVariant: { findMany: async () => [variant] },
+    }
+    let sessionParams
+    const stripe = {
+      customers: { create: async (params) => {
+        assert.deepEqual(structuredClone(params.shipping), delivery)
+        assert.deepEqual(structuredClone(params.address), delivery.address)
+        return { id: 'cus_1' }
+      } },
+      checkout: { sessions: { create: async (params) => {
+        // Stripe rejects this combination before creating a Checkout Session.
+        if (params.automatic_tax.enabled && params.payment_intent_data.shipping)
+          throw Error('You cannot enable automatic tax calculation with `payment_intent_data[shipping]` set.')
+        sessionParams = params
+        return { id: 'cs_1', url: 'https://checkout.stripe.com/example' }
+      } } },
+    }
+    const result = await checkoutModule(db, stripe, pf, taxMode).createCheckout(id)
+    assert.equal(result.url, 'https://checkout.stripe.com/example')
+    assert.equal(o.stripeSessionId, 'cs_1')
+    assert.equal(sessionParams.automatic_tax.enabled, taxMode === 'automatic')
+    assert.equal(sessionParams.customer, 'cus_1')
+    assert.deepEqual(structuredClone(sessionParams.payment_intent_data.metadata), {
+      orderType: 'apparel', merchOrderId: id,
+    })
+    if (taxMode === 'automatic')
+      assert.equal(Object.hasOwn(sessionParams.payment_intent_data, 'shipping'), false)
+    else
+      assert.deepEqual(structuredClone(sessionParams.payment_intent_data.shipping), delivery)
+    assert.equal(sessionParams.shipping_options[0].shipping_rate_data.fixed_amount.amount, o.shipping)
+    assert.deepEqual(o.recipient, originalRecipient)
+  }
 })
 test('expired quotes, changed prices and increased shipping costs are blocked before Stripe session creation', async () => {
   let o = order({ quoteExpiresAt: new Date(0) })

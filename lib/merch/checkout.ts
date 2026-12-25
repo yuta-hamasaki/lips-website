@@ -354,11 +354,17 @@ export async function createCheckout(quoteId: unknown) {
       : {}),
     payment_intent_data: {
       metadata,
-      shipping: {
-        name: recipient.name,
-        address,
-        phone: recipient.phone || undefined,
-      },
+      // Stripe rejects explicit PaymentIntent shipping with automatic tax.
+      // Tax uses the saved Customer.shipping address created from this quote.
+      ...(config.taxMode === 'automatic'
+        ? {}
+        : {
+            shipping: {
+              name: recipient.name,
+              address,
+              phone: recipient.phone || undefined,
+            },
+          }),
     },
     // Fixed expiry keeps retries byte-for-byte identical under the Stripe idempotency key.
     expires_at: Math.floor(order.createdAt.getTime() / 1000) + 3600,
